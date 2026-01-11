@@ -94,7 +94,7 @@ export const create = mutation({
       femaleForSecondRound: args.femaleForSecondRound,
       leaderBoardCandidates: args.leaderBoardCandidates,
       active: true,
-      round: "preview",
+      round: "closed",
       createdAt: now,
       updatedAt: now,
     });
@@ -111,7 +111,13 @@ export const edit = mutation({
     maleForSecondRound: v.optional(v.number()),
     femaleForSecondRound: v.optional(v.number()),
     leaderBoardCandidates: v.optional(v.number()),
-    round: v.optional(v.string()),
+    round: v.optional(
+      v.union(
+        v.literal("closed"),
+        v.literal("voting"),
+        v.literal("judge")
+      )
+    ),
   },
 
   handler: async (ctx, args) => {
@@ -129,13 +135,12 @@ export const edit = mutation({
       maleForSecondRound?: number;
       femaleForSecondRound?: number;
       round?:
-        | "preview"
-        | "first"
-        | "firstVotingClosed"
-        | "secondPreview"
-        | "second"
-        | "secondVotingClosed"
-        | "result";
+      "preview" | "first" | "firstVotingClosed" | "secondPreview" | "second" | "secondVotingClosed" | "result" | "closed" | "voting" | "judge"
+        
+      
+      | "closed"
+        | "voting"
+        | "judge";
       createdAt?: number;
       updatedAt?: number;
     } = {
@@ -198,12 +203,9 @@ export const updateRound = mutation({
   args: {
     id: v.id("metadata"),
     round: v.union(
-      v.literal("preview"),
-      v.literal("first"),
-      v.literal("firstVotingClosed"),
-      v.literal("secondPreview"),
-      v.literal("second"),
-      v.literal("secondVotingClosed"),
+      v.literal("closed"),
+      v.literal("voting"),
+      v.literal("judge"),
       v.literal("result")
     ),
   },

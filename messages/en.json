@@ -1,0 +1,167 @@
+{
+  "common": {
+    "home": "Home",
+    "check": "Check",
+    "policy": "Policy",
+    "results": "Results",
+    "judge": "Judge",
+    "archive": "Archive",
+    "loading": "Loading...",
+    "noArchivesYet": "No archives yet",
+    "availableWhenResultsPublished": "Available when results are published",
+    "availableOnlyForJudge": "Available only for judge",
+    "notAvailable": "Not available",
+    "toggleMenu": "Toggle menu",
+    "untitled": "Untitled",
+    "yrs": "yrs",
+    "cm": "cm",
+    "lb": "lb"
+  },
+  "nav": {
+    "title": "PU Selection",
+    "subtitle": "Be The Judge!",
+    "logoAlt": "PU Logo"
+  },
+  "home": {
+    "title": "PU Selection",
+    "votingOpenNow": "Voting Open Now!",
+    "castYourVotes": "Cast your votes for the selection",
+    "resultsAvailableNow": "Results Available Now!",
+    "discoverChampions": "Discover the champions of PU Selection",
+    "viewWinners": "View Winners"
+  },
+  "candidate": {
+    "age": "Age",
+    "height": "Height",
+    "weight": "Weight",
+    "major": "Major"
+  },
+  "check": {
+    "title": "Key Status Check",
+    "subtitle": "Verify your voting key status",
+    "validating": "Validating your key...",
+    "loading": "Loading..."
+  },
+  "judge": {
+    "title": "Judge Voting Panel",
+    "codeRequired": "Judge Code Required",
+    "codeDescription": "Please enter your judge code to access the voting panel and view the top candidates.",
+    "codeLabel": "Judge Code",
+    "codePlaceholder": "Enter your judge code",
+    "verify": "Verify Judge Code",
+    "verifying": "Verifying...",
+    "invalidCode": "Invalid judge code",
+    "error": "Error",
+    "pleaseEnterCode": "Please enter a judge code.",
+    "success": "Success",
+    "codeVerified": "Judge code verified successfully!",
+    "roundNotOpen": "Judge Round Not Open",
+    "roundNotOpenDesc": "The judge voting round is not currently open. Please check back later when the round is active.",
+    "loadingCandidates": "Loading candidates..."
+  },
+  "results": {
+    "title": "Selection Winners",
+    "subtitle": "The grand reveal of our champions",
+    "loading": "Hang tight! The announcement is on its way...",
+    "notAvailable": "Results Not Available",
+    "inProgress": "Selection in Progress",
+    "inProgressDesc": "Selection is still in progress. Please check back later for the grand reveal!",
+    "insufficientData": "Insufficient Data",
+    "insufficientDataDesc": "Not enough candidates to determine winners.",
+    "king": "King",
+    "queen": "Queen",
+    "prince": "Prince",
+    "princess": "Princess"
+  },
+  "policy": {
+    "title": "Voting Policy",
+    "subtitle": "Understand how the selection process works",
+    "selectionProcess": "Selection Process",
+    "howScoresCalculated": "How Scores Are Calculated",
+    "studentVotes": "Student Votes",
+    "judgeRatings": "Judge Ratings",
+    "finalScoreCalc": "Final Score Calculation",
+    "normalization": "Step 1: Normalization",
+    "weightedCombination": "Step 2: Weighted Combination",
+    "exampleCalculation": "Example Calculation",
+    "transparency": "Transparency & Fairness",
+    "transparencyDesc": "This scoring system ensures that:",
+    "transparencyList": [
+      "All candidates are evaluated on the same scale through normalization",
+      "Both student votes and judge expertise are considered in the final decision",
+      "The weighting (60% votes, 40% ratings) balances popular choice with expert evaluation",
+      "No candidate is disadvantaged by having fewer total votes or ratings"
+    ],
+    "contactInfo": "For more information, please contact the event organizers.",
+    "previous": "Previous",
+    "next": "Next",
+    "howToVote": "How to vote:",
+    "studentVoteDetails": [
+      "Each student can vote for one male and one female candidate",
+      "Each vote increments the candidate's vote count by 1",
+      "Votes are counted as raw numbers (e.g., 100 votes = 100 total votes)",
+      "Secret keys can only be used once per gender category"
+    ],
+    "howJudgesRate": "How judges rate:",
+    "judgeRateDetails": [
+      "Dressing (1-10 points)",
+      "Performance (1-10 points)",
+      "Q&A (1-10 points)"
+    ],
+    "judgeMaxScore": "Maximum score per judge: 30 points (10 + 10 + 10)",
+    "judgeSummed": "All judges' ratings are summed together to get the total rating",
+    "judgeExample": "Example: 5 judges each giving 30 points = 150 total rating",
+    "calcDesc": "The final score combines student votes and judge ratings using a normalized, weighted system to ensure fair comparison.",
+    "normDetail": "Both votes and ratings are normalized to a 0-100 scale based on the highest values in the group:",
+    "normVotes": "Normalized Votes = (Candidate Votes ÷ Highest Votes) × 100",
+    "normRatings": "Normalized Ratings = (Candidate Ratings ÷ Highest Ratings) × 100",
+    "normNote": "This ensures fair comparison regardless of absolute numbers.",
+    "weightDetail": "The final combined score uses a weighted average:",
+    "weightFormula": "Combined Score = (Normalized Votes × 60%) + (Normalized Ratings × 40%)",
+    "weightNote": "Weighting: Student votes contribute 60% and judge ratings contribute 40% to the final score.",
+    "exampleCandidates": "Suppose we have 3 candidates:",
+    "exampleA": "Candidate A: 100 votes, 300 ratings",
+    "exampleB": "Candidate B: 50 votes, 150 ratings",
+    "exampleC": "Candidate C: 25 votes, 90 ratings",
+    "exampleNorm": "Normalization:",
+    "exampleResultA": "Candidate A: 100% votes, 100% ratings → Score: 100",
+    "exampleResultB": "Candidate B: 50% votes, 50% ratings → Score: 50",
+    "exampleResultC": "Candidate C: 25% votes, 30% ratings → Score: 27 (25×0.6 + 30×0.4)",
+    "steps": [
+      {
+        "title": "First Round",
+        "content": "All candidates are eligible. Voters can choose one male and one female candidate."
+      },
+      {
+        "title": "Selection",
+        "content": "Top candidates are selected based on first round votes to advance to the second round."
+      },
+      {
+        "title": "Second Round",
+        "content": "Judges rate candidates on a 1-10 scale for Dressing, Performance, and Q&A. Each judge can give up to 30 points total (10 per category)."
+      },
+      {
+        "title": "Score Calculation",
+        "content": "Final scores combine student votes (60%) and judge ratings (40%). Both are normalized to ensure fair comparison across all candidates."
+      },
+      {
+        "title": "In Case of Tie",
+        "content": "Judges will choose one candidate."
+      },
+      {
+        "title": "Final Results",
+        "content": "Winners are determined by the highest combined score and announced on stage!"
+      }
+    ]
+  },
+  "language": {
+    "myanmar": "မြန်မာဘာသာ",
+    "english": "English",
+    "switchLanguage": "Switch Language"
+  },
+  "metadata": {
+    "title": "PU Selection - Be The Judge!",
+    "description": "Join the Polytechnic University Myeik Selection App to vote and help select the university's King, Queen, Prince, and Princess. Participate in two exciting voting rounds to make your voice heard!",
+    "keywords": "Polytechnic University Myeik Selection, Myeik Polytechnic University, university selection, voting"
+  }
+}

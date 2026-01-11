@@ -1,3 +1,7 @@
+const withNextIntl = require('next-intl/plugin')(
+  './i18n.ts'
+);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   images: {
@@ -14,7 +18,6 @@ const nextConfig = {
     ],
     domains: ["localhost", "utfs"], // Add localhost to support local images
   },
-  
 };
 
-module.exports = nextConfig;
+module.exports = withNextIntl(nextConfig);

@@ -1,0 +1,328 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import JudgeVoting from "@/components/JudgeVoting";
+import { Skeleton } from "@/components/ui/skeleton";
+import { motion } from "framer-motion";
+import { Gavel, Crown, Sparkles, Lock, AlertCircle } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/hooks/use-toast";
+
+export default function JudgeVotingPage() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const [judgeCode, setJudgeCode] = useState<string>("");
+  const [debouncedJudgeCode, setDebouncedJudgeCode] = useState<string>("");
+  const [isVerified, setIsVerified] = useState<boolean>(false);
+  const [isVerifying, setIsVerifying] = useState<boolean>(false);
+  const [shouldValidate, setShouldValidate] = useState<boolean>(false);
+  
+  const metadata = useQuery(api.metadata.getActive);
+  const candidatesData = useQuery(
+    api.candidates.getForJudge,
+    isVerified ? {} : undefined
+  );
+  const keyValidation = useQuery(
+    api.secretKeys.validateSpecialKey,
+    debouncedJudgeCode && debouncedJudgeCode.length > 0 && shouldValidate ? { key: debouncedJudgeCode } : "skip"
+  );
+
+  // Debounce judge code input - only validate after user stops typing
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedJudgeCode(judgeCode);
+      // Only validate if user has typed something and stopped
+      if (judgeCode.trim().length > 0) {
+        setShouldValidate(true);
+      } else {
+        setShouldValidate(false);
+      }
+    }, 800); // 800ms debounce delay
+
+    return () => {
+      clearTimeout(timer);
+      setShouldValidate(false); // Cancel validation if user is still typing
+    };
+  }, [judgeCode]);
+
+  // Check URL parameter for judge code
+  useEffect(() => {
+    const judgeParam = searchParams.get("j");
+    if (judgeParam && !isVerified) {
+      setJudgeCode(judgeParam);
+      // Auto-verify if code is provided in URL
+      if (judgeParam.trim().length > 0) {
+        setIsVerifying(true);
+      }
+    }
+  }, [searchParams, isVerified]);
+
+  // Auto-verify when judge code from URL is validated
+  useEffect(() => {
+    if (isVerifying && keyValidation && keyValidation.isValid) {
+      setIsVerified(true);
+      setIsVerifying(false);
+      setShouldValidate(false);
+      toast({
+        title: "Success",
+        description: "Judge code verified successfully!",
+      });
+    } else if (isVerifying && keyValidation && !keyValidation.isValid && debouncedJudgeCode) {
+      setIsVerifying(false);
+      // Error will be shown in the UI
+    }
+  }, [keyValidation, isVerifying, debouncedJudgeCode]);
+
+  const handleVerify = async () => {
+    if (!judgeCode.trim()) {
+      toast({
+        title: "Error",
+        description: "Please enter a judge code.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    // Use current judgeCode value for verification (bypass debounce for manual verify)
+    setDebouncedJudgeCode(judgeCode);
+    setShouldValidate(true);
+    setIsVerifying(true);
+    // The validation will happen via the query, and useEffect will handle the result
+  };
+
+  const handleCodeChange = (value: string) => {
+    setJudgeCode(value);
+    // Update URL parameter
+    const params = new URLSearchParams(searchParams.toString());
+    if (value) {
+      params.set("j", value);
+    } else {
+      params.delete("j");
+    }
+    router.replace(`/judge?${params.toString()}`, { scroll: false });
+  };
+
+  // Show judge code verification form if not verified
+  if (!isVerified) {
+    return (
+      <div className="container mx-auto py-8 px-4 mt-36 md:mt-40">
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="text-center"
+        >
+          <div className="flex items-center justify-center gap-3 mb-4">
+            <Gavel className="w-6 h-6 md:w-8 md:h-8 text-candidate-male-600" />
+            <h1 className="text-2xl md:text-4xl font-bold bg-gradient-to-r from-candidate-male-600 via-candidate-female-600 to-candidate-male-600 bg-clip-text text-transparent">
+              Judge Voting Panel
+            </h1>
+            <Crown className="w-6 h-6 md:w-8 md:h-8 text-candidate-female-600" />
+          </div>
+          <Card className="max-w-2xl mx-auto mt-8 bg-gradient-to-br from-white to-gray-50/50 border-2 border-gray-200/50">
+            <CardHeader className="text-center pb-4">
+              <div className="flex justify-center mb-4">
+                <div className="p-4 rounded-full bg-gradient-to-br from-candidate-male-100 to-candidate-female-100">
+                  <Lock className="w-12 h-12 text-candidate-male-600" />
+                </div>
+              </div>
+              <CardTitle className="text-xl md:text-2xl font-bold text-gray-800 mb-2">
+                Judge Code Required
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-8 space-y-6">
+              <p className="text-gray-600">
+                Please enter your judge code to access the voting panel and view the top candidates.
+              </p>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="judgeCode" className="text-base font-semibold text-gray-700">
+                    Judge Code
+                  </Label>
+                  <Input
+                    id="judgeCode"
+                    type="text"
+                    value={judgeCode}
+                    onChange={(e) => handleCodeChange(e.target.value)}
+                    placeholder="Enter your judge code"
+                    className="w-full text-base h-12 border-2 focus:border-candidate-male-400 focus:ring-candidate-male-400 rounded-lg"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        handleVerify();
+                      }
+                    }}
+                    disabled={isVerifying}
+                  />
+                  {keyValidation && !keyValidation.isValid && debouncedJudgeCode && judgeCode === debouncedJudgeCode && shouldValidate && !isVerifying && (
+                    <div className="flex items-center gap-2 text-sm text-red-600">
+                      <AlertCircle className="w-4 h-4" />
+                      <span>{keyValidation.message || "Invalid judge code"}</span>
+                    </div>
+                  )}
+                </div>
+                <Button
+                  onClick={handleVerify}
+                  disabled={isVerifying || !judgeCode.trim()}
+                  className="w-full bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 hover:from-candidate-male-700 hover:via-candidate-female-600 hover:to-candidate-male-700 text-white text-lg font-bold py-6 rounded-xl"
+                >
+                  {isVerifying ? (
+                    <>
+                      <Sparkles className="w-5 h-5 mr-2 animate-spin" />
+                      Verifying...
+                    </>
+                  ) : (
+                    <>
+                      <Gavel className="w-5 h-5 mr-2" />
+                      Verify Judge Code
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      </div>
+    );
+  }
+
+  // Loading state after verification
+  if (metadata === undefined || candidatesData === undefined) {
+    return (
+      <div className="container mx-auto py-8 px-4">
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="text-center mb-8"
+        >
+          <div className="flex items-center justify-center gap-3 mb-2">
+            <Gavel className="w-6 h-6 md:w-8 md:h-8 text-candidate-male-600" />
+            <h1 className="text-2xl md:text-4xl font-bold bg-gradient-to-r from-candidate-male-600 via-candidate-female-600 to-candidate-male-600 bg-clip-text text-transparent">
+              Judge Voting Panel
+            </h1>
+            <Crown className="w-6 h-6 md:w-8 md:h-8 text-candidate-female-600" />
+          </div>
+        </motion.div>
+        <div className="flex justify-center items-center min-h-[60vh]">
+          <div className="space-y-4 w-full max-w-md">
+            {[...Array(3)].map((_, index) => (
+              <Card key={index} className="p-4">
+                <CardContent className="p-0 space-y-3">
+                  <Skeleton className="h-48 w-full rounded-lg" />
+                  <div className="space-y-2">
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-4 w-3/4" />
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const round = metadata?.round ?? null;
+
+  // Check if judge round is open (round should be "judge" or allow judge voting)
+  // For now, we'll allow judge voting when round is "judge" or when there are top candidates
+  const isJudgeRoundOpen = round === "judge" || (candidatesData.topMales.length > 0 || candidatesData.topFemales.length > 0);
+
+  if (!isJudgeRoundOpen) {
+    return (
+      <div className="container mx-auto py-8 px-4 mt-36 md:mt-40">
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="text-center"
+        >
+          <div className="flex items-center justify-center gap-3 mb-4">
+            <Gavel className="w-6 h-6 md:w-8 md:h-8 text-candidate-male-600" />
+            <h1 className="text-2xl md:text-4xl font-bold bg-gradient-to-r from-candidate-male-600 via-candidate-female-600 to-candidate-male-600 bg-clip-text text-transparent">
+              Judge Voting Panel
+            </h1>
+            <Crown className="w-6 h-6 md:w-8 md:h-8 text-candidate-female-600" />
+          </div>
+          <Card className="max-w-2xl mx-auto mt-8 bg-gradient-to-br from-white to-gray-50/50 border-2 border-gray-200/50">
+            <CardContent className="p-8 text-center">
+              <div className="flex justify-center mb-4">
+                <div className="p-4 rounded-full bg-gradient-to-br from-candidate-male-100 to-candidate-female-100">
+                  <Crown className="w-12 h-12 text-candidate-male-600" />
+                </div>
+              </div>
+              <h2 className="text-xl md:text-2xl font-bold text-gray-800 mb-2">
+                Judge Round Not Open
+              </h2>
+              <p className="text-gray-600">
+                The judge voting round is not currently open. Please wait for the round to start.
+              </p>
+            </CardContent>
+          </Card>
+        </motion.div>
+      </div>
+    );
+  }
+
+  const candidates = [...candidatesData.topMales, ...candidatesData.topFemales];
+
+  if (candidates.length === 0) {
+    return (
+      <div className="container mx-auto py-8 px-4 mt-36 md:mt-40">
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="text-center"
+        >
+          <div className="flex items-center justify-center gap-3 mb-4">
+            <Gavel className="w-6 h-6 md:w-8 md:h-8 text-candidate-male-600" />
+            <h1 className="text-2xl md:text-4xl font-bold bg-gradient-to-r from-candidate-male-600 via-candidate-female-600 to-candidate-male-600 bg-clip-text text-transparent">
+              Judge Voting Panel
+            </h1>
+            <Crown className="w-6 h-6 md:w-8 md:h-8 text-candidate-female-600" />
+          </div>
+          <Card className="max-w-2xl mx-auto mt-8 bg-gradient-to-br from-white to-gray-50/50 border-2 border-gray-200/50">
+            <CardContent className="p-8 text-center">
+              <h2 className="text-xl md:text-2xl font-bold text-gray-800 mb-2">
+                No Candidates Available
+              </h2>
+              <p className="text-gray-600">
+                There are no top candidates available for judging at this time.
+              </p>
+            </CardContent>
+          </Card>
+        </motion.div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container mx-auto py-6 md:py-8 px-4">
+      <motion.div
+        initial={{ opacity: 0, y: -20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5 }}
+        className="text-center mb-6 md:mb-8"
+      >
+        <div className="flex items-center justify-center gap-3 mb-2">
+          <Gavel className="w-6 h-6 md:w-8 md:h-8 text-candidate-male-600" />
+          <h1 className="text-2xl md:text-4xl font-bold bg-gradient-to-r from-candidate-male-600 via-candidate-female-600 to-candidate-male-600 bg-clip-text text-transparent">
+            Judge Voting Panel
+          </h1>
+          <Crown className="w-6 h-6 md:w-8 md:h-8 text-candidate-female-600" />
+        </div>
+        <div className="flex items-center justify-center gap-2 mt-2">
+          <Sparkles className="w-4 h-4 text-candidate-male-500 animate-pulse" />
+          <p className="text-sm md:text-base text-gray-600">
+            Rate candidates on Dressing, Performance, and Q&A (1-10 scale)
+          </p>
+          <Sparkles className="w-4 h-4 text-candidate-female-500 animate-pulse" />
+        </div>
+      </motion.div>
+      <JudgeVoting candidates={candidates} initialJudgeCode={judgeCode} />
+    </div>
+  );
+}

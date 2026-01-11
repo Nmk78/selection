@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Slider } from "@/components/ui/slider";
 import {
   Dialog,
   DialogContent,
@@ -42,6 +41,7 @@ interface Candidate {
 
 interface JudgeVotingFormProps {
   candidates: Candidate[];
+  initialJudgeCode?: string;
 }
 
 function CandidateCardWithCarousel({ 
@@ -256,52 +256,77 @@ function CandidateCardWithCarousel({
               </div>
             </div>
 
-            {/* Rating and Sliders */}
+            {/* Rating Inputs */}
             <div className="space-y-4 pt-2 border-t border-gray-200">
               <h4 className={`font-bold text-sm mb-3 ${
                 isMale ? "text-candidate-male-700" : "text-candidate-female-700"
               }`}>
                 Ratings (1-10 scale)
               </h4>
-              {["dressing", "performance", "QA"].map((category) => (
-                <div key={category} className="space-y-2">
-                  <StarRating
-                    rating={
-                      ratings[candidate.id]?.[
-                        category as keyof (typeof ratings)[typeof candidate.id]
-                      ] ?? 0
-                    }
-                    category={
-                      category === "QA"
-                        ? "Q&A"
-                        : category.charAt(0).toUpperCase() +
-                          category.slice(1)
-                    }
-                    isMale={isMale}
-                  />
-                  <Slider
-                    min={1}
-                    max={10}
-                    step={0.1}
-                    color={isMale ? "male" : "female"}
-                    value={[
-                      ratings[candidate.id]?.[
-                        category as keyof (typeof ratings)[typeof candidate.id]
-                      ] ?? 0,
-                    ]}
-                    onValueChange={(value) =>
-                      handleRatingChange(
-                        candidate.id,
-                        category as "dressing" | "performance" | "QA",
-                        value[0]
-                      )
-                    }
-                    className={`w-full ${
-                      isMale ? "[&_.slider-thumb]:bg-candidate-male-600" : "[&_.slider-thumb]:bg-candidate-female-600"
-                    }`}
-                  />
-                </div>
-              ))}
+              {["dressing", "performance", "QA"].map((category) => {
+                const categoryKey = category as "dressing" | "performance" | "QA";
+                const currentRating = ratings[candidate.id]?.[categoryKey] ?? 0;
+                const categoryLabel = category === "QA"
+                  ? "Q&A"
+                  : category.charAt(0).toUpperCase() + category.slice(1);
+                
+                return (
+                  <div key={category} className="space-y-2">
+                    <StarRating
+                      rating={currentRating}
+                      category={categoryLabel}
+                      isMale={isMale}
+                    />
+                    <div className="flex items-center gap-3">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={10}
+                        step={0.1}
+                        value={currentRating || ""}
+                        onChange={(e) => {
+                          const value = parseFloat(e.target.value);
+                          if (!isNaN(value) && value >= 1 && value <= 10) {
+                            handleRatingChange(candidate.id, categoryKey, value);
+                          } else if (e.target.value === "" || value === 0) {
+                            handleRatingChange(candidate.id, categoryKey, 0);
+                          }
+                        }}
+                        onBlur={(e) => {
+                          const value = parseFloat(e.target.value);
+                          if (isNaN(value) || value < 1) {
+                            handleRatingChange(candidate.id, categoryKey, 1);
+                          } else if (value > 10) {
+                            handleRatingChange(candidate.id, categoryKey, 10);
+                          }
+                        }}
+                        placeholder="1-10"
+                        className='hidden'
+                      />
+                      <div className="flex gap-1">
+                        {[1,2,3,4,5,6,7,8,9,10].map((quickValue) => (
+                          <Button
+                            key={quickValue}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleRatingChange(candidate.id, categoryKey, quickValue)}
+                            className={`h-8 px-2 text-xs ${
+                              currentRating >= quickValue
+                                ? isMale
+                                  ? "bg-candidate-male-100 border-candidate-male-500 text-candidate-male-700"
+                                  : "bg-candidate-female-100 border-candidate-female-500 text-candidate-female-700"
+                                : ""
+                            }`}
+                          >
+                            {quickValue}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </CardContent>
@@ -310,28 +335,70 @@ function CandidateCardWithCarousel({
   );
 }
 
-export default function JudgeVoting({ candidates }: JudgeVotingFormProps) {
+export default function JudgeVoting({ candidates, initialJudgeCode }: JudgeVotingFormProps) {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [judgeCode, setJudgeCode] = useState<string | null>(null);
+  const [judgeCode, setJudgeCode] = useState<string | null>(initialJudgeCode || null);
   const [loading, setLoading] = useState<boolean>(false);
   const [showSuccessDialog, setShowSuccessDialog] = useState<boolean>(false);
+  
+  // Storage key for persisting ratings
+  const storageKey = `judge_ratings_${candidates.map(c => c.id).sort().join('_')}`;
+  
+  // Initialize ratings from localStorage or default
+  const getInitialRatings = () => {
+    if (typeof window === "undefined") {
+      return Object.fromEntries(
+        candidates.map((c) => [c.id, { dressing: 0, performance: 0, QA: 0 }])
+      );
+    }
+    
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        // Merge saved ratings with current candidates (in case candidates changed)
+        const defaultRatings = Object.fromEntries(
+          candidates.map((c) => [c.id, { dressing: 0, performance: 0, QA: 0 }])
+        );
+        return { ...defaultRatings, ...parsed };
+      }
+    } catch (error) {
+      console.error("Error loading ratings from localStorage:", error);
+    }
+    
+    return Object.fromEntries(
+      candidates.map((c) => [c.id, { dressing: 0, performance: 0, QA: 0 }])
+    );
+  };
+
   const [ratings, setRatings] = useState<{
     [key: string]: { dressing: number; performance: number; QA: number };
-  }>(
-    Object.fromEntries(
-      candidates.map((c) => [c.id, { dressing: 0, performance: 0, QA: 0 }])
-    )
-  );
+  }>(getInitialRatings);
 
   const addRatings = useMutation(api.votes.addRatings);
 
+  // Save ratings to localStorage whenever they change
   useEffect(() => {
-    const secretFromQuery = searchParams.get("secret");
-    if (secretFromQuery) {
-      setJudgeCode(secretFromQuery);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(ratings));
+      } catch (error) {
+        console.error("Error saving ratings to localStorage:", error);
+      }
     }
-  }, [searchParams]);
+  }, [ratings, storageKey]);
+
+  useEffect(() => {
+    if (initialJudgeCode) {
+      setJudgeCode(initialJudgeCode);
+    } else {
+      const secretFromQuery = searchParams.get("j") || searchParams.get("secret");
+      if (secretFromQuery) {
+        setJudgeCode(secretFromQuery);
+      }
+    }
+  }, [searchParams, initialJudgeCode]);
 
   const handleRatingChange = (
     id: string,
@@ -389,6 +456,14 @@ export default function JudgeVoting({ candidates }: JudgeVotingFormProps) {
       });
 
       if (res.success) {
+        // Clear localStorage on successful submission
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.removeItem(storageKey);
+          } catch (error) {
+            console.error("Error clearing ratings from localStorage:", error);
+          }
+        }
         setShowSuccessDialog(true);
       } else {
         toast({
@@ -397,6 +472,7 @@ export default function JudgeVoting({ candidates }: JudgeVotingFormProps) {
           variant: "destructive",
         });
         setLoading(false);
+        // Ratings are preserved in localStorage, so they'll persist after failed submit
       }
     } catch (error) {
       console.error("handleSubmit error:", error);
@@ -409,12 +485,17 @@ export default function JudgeVoting({ candidates }: JudgeVotingFormProps) {
     }
   };
 
+  // Update ratings when candidates change, but preserve existing ratings
   useEffect(() => {
-    setRatings(
-      Object.fromEntries(
-        candidates.map((c) => [c.id, { dressing: 0, performance: 0, QA: 0 }])
-      )
-    );
+    setRatings((prevRatings) => {
+      const newRatings = Object.fromEntries(
+        candidates.map((c) => [
+          c.id,
+          prevRatings[c.id] || { dressing: 0, performance: 0, QA: 0 }
+        ])
+      );
+      return newRatings;
+    });
   }, [candidates]);
 
   const shuffledCandidates = useMemo(

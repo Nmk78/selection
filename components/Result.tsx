@@ -5,12 +5,29 @@ import Link from "next/link";
 import { Crown, Star } from "lucide-react";
 import { winnerCandidate } from "@/types/types";
 import { motion } from "framer-motion";
+import { useTranslations } from "next-intl";
 
 interface ResultsProps {
   results: winnerCandidate[];
 }
 
 export default function Results({ results }: ResultsProps) {
+  const t = useTranslations("results");
+  
+  const translateTitle = (title: string) => {
+    switch (title) {
+      case "King":
+        return t("king");
+      case "Queen":
+        return t("queen");
+      case "Prince":
+        return t("prince");
+      case "Princess":
+        return t("princess");
+      default:
+        return title;
+    }
+  };
   const getTitleConfig = (title: string) => {
     switch (title) {
       case "King":
@@ -166,7 +183,7 @@ export default function Results({ results }: ResultsProps) {
                 >
                   <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-shimmer" />
                   <h2 className="text-base md:text-lg font-medium relative z-10 tracking-wider uppercase">
-                    {candidate.title}
+                    {translateTitle(candidate.title)}
                   </h2>
                 </motion.div>
 
@@ -249,7 +266,7 @@ export default function Results({ results }: ResultsProps) {
                 {/* Title */}
                 <div className={`mb-3 px-3 py-1.5 rounded-full bg-gradient-to-r ${config.gradient} text-white shadow-md`}>
                   <h2 className="text-sm md:text-base font-medium tracking-wide">
-                    {candidate.title}
+                    {translateTitle(candidate.title)}
                   </h2>
                 </div>
 

@@ -7,8 +7,10 @@ import { winnerCandidate } from "@/types/types";
 import { Crown, LoaderCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import Confetti from '@/components/Confetti';
+import { useTranslations } from "next-intl";
 
 export default function ResultsContent() {
+  const t = useTranslations("results");
   const metadata = useQuery(api.metadata.getActive);
   const topCandidates = useQuery(api.candidates.getTopCandidates);
 
@@ -18,7 +20,7 @@ export default function ResultsContent() {
         <div className="flex flex-col items-center justify-center">
           <LoaderCircle className="w-12 h-12 animate-spin text-candidate-male-600" />
           <p className="mt-4 text-gray-600 font-medium">
-            Hang tight! The announcement is on its way...
+            {t("loading")}
           </p>
         </div>
       </main>
@@ -32,14 +34,14 @@ export default function ResultsContent() {
           <CardHeader className="bg-candidate-male-600 pb-4">
             <CardTitle className="flex items-center justify-center gap-2 text-lg md:text-xl font-semibold text-white">
               <Crown className="w-5 h-5" />
-              <span>Results Not Available</span>
+              <span>{t("notAvailable")}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-6 text-center">
             <Crown className="w-12 h-12 mx-auto mb-4 text-candidate-male-500" />
-            <h2 className="text-lg md:text-xl font-semibold text-gray-800 mb-2">Selection in Progress</h2>
+            <h2 className="text-lg md:text-xl font-semibold text-gray-800 mb-2">{t("inProgress")}</h2>
             <p className="text-gray-600 text-sm">
-              Selection is still in progress. Please check back later for the grand reveal!
+              {t("inProgressDesc")}
             </p>
           </CardContent>
         </Card>
@@ -56,14 +58,14 @@ export default function ResultsContent() {
           <CardHeader className="bg-candidate-male-600 pb-4">
             <CardTitle className="flex items-center justify-center gap-2 text-lg md:text-xl font-semibold text-white">
               <Crown className="w-5 h-5" />
-              <span>Results Not Available</span>
+              <span>{t("notAvailable")}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-6 text-center">
             <Crown className="w-12 h-12 mx-auto mb-4 text-candidate-male-500" />
-            <h2 className="text-lg md:text-xl font-semibold text-gray-800 mb-2">Insufficient Data</h2>
+            <h2 className="text-lg md:text-xl font-semibold text-gray-800 mb-2">{t("insufficientData")}</h2>
             <p className="text-gray-600 text-sm">
-              Not enough candidates to determine winners.
+              {t("insufficientDataDesc")}
             </p>
           </CardContent>
         </Card>
@@ -71,6 +73,8 @@ export default function ResultsContent() {
     );
   }
 
+  // Keep English keys for data structure (used in Result component logic)
+  // Translation will be handled in the Result component display
   const winners: winnerCandidate[] = [
     { id: king.slug || king.id, name: king.name, title: "King", profileImage: king.profileImage, votes: king.combinedScore },
     { id: queen.slug || queen.id, name: queen.name, title: "Queen", profileImage: queen.profileImage, votes: queen.combinedScore },
@@ -105,12 +109,12 @@ export default function ResultsContent() {
           <div className="flex items-center justify-center gap-2 mb-2">
             <Crown className="w-5 h-5 md:w-6 md:h-6 text-candidate-female-600" />
             <h1 className="text-2xl md:text-4xl font-bold bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 bg-clip-text text-transparent bg-[length:200%_auto] animate-gradient">
-              Selection Winners
+              {t("title")}
             </h1>
             <Crown className="w-5 h-5 md:w-6 md:h-6 text-candidate-female-600" />
           </div>
           <p className="text-sm md:text-base text-gray-600">
-            The grand reveal of our champions
+            {t("subtitle")}
           </p>
         </div>
 

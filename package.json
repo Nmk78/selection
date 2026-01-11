@@ -44,6 +44,7 @@
     "lucide-react": "^0.460.0",
     "motion": "^12.23.26",
     "next": "15.0.7",
+    "next-intl": "^4.7.0",
     "nextstepjs": "^2.1.2",
     "papaparse": "^5.4.1",
     "postcss": "^8.4.49",

@@ -25,15 +25,19 @@ export default defineSchema({
     maleForSecondRound: v.number(),
     femaleForSecondRound: v.number(),
     leaderBoardCandidates: v.number(),
-    round: v.union(
+    round: v.optional(v.union(
       v.literal("preview"),
       v.literal("first"),
       v.literal("firstVotingClosed"),
       v.literal("secondPreview"),
       v.literal("second"),
       v.literal("secondVotingClosed"),
+
+      v.literal("closed"),
+      v.literal("voting"),
+      v.literal("judge"),
       v.literal("result")
-    ),
+    )),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

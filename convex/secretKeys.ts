@@ -213,6 +213,42 @@ export const getAllSpecial = query({
   },
 });
 
+// Validate a special secret key (judge code)
+export const validateSpecialKey = query({
+  args: { key: v.string() },
+  handler: async (ctx, args) => {
+    const activeMetadata = await ctx.db
+      .query("metadata")
+      .withIndex("by_active", (q) => q.eq("active", true))
+      .first();
+
+    if (!activeMetadata) {
+      return { isValid: false, message: "No active room!" };
+    }
+
+    const normalizedKey = args.key.toLowerCase().trim();
+
+    const specialKeyRecords = await ctx.db
+      .query("specialSecretKeys")
+      .withIndex("by_specialSecretKey", (q) => q.eq("specialSecretKey", normalizedKey))
+      .collect();
+
+    const secretKeyRecord = specialKeyRecords.find(
+      (k) => k.roomId === activeMetadata._id
+    );
+
+    if (!secretKeyRecord) {
+      return { isValid: false, message: "Invalid judge code." };
+    }
+
+    if (secretKeyRecord.used) {
+      return { isValid: false, message: "This judge code was already used." };
+    }
+
+    return { isValid: true, message: "Valid judge code." };
+  },
+});
+
 // Generate and insert a given amount of unique secret keys
 export const generateAndInsert = mutation({
   args: {

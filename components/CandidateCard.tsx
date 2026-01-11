@@ -1,11 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import { Link } from "@/i18n/routing";
 import { Candidate as BaseCandidate } from "@/types/types";
 import { motion, AnimatePresence } from "framer-motion";
 import { GraduationCap } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
+import { useTranslations, useLocale } from "next-intl";
 
 export interface Candidate extends BaseCandidate {
   id: string;
@@ -19,6 +20,8 @@ const CandidateCard = ({ candidate }: { candidate: Candidate }) => {
   const [isInViewport, setIsInViewport] = useState(false);
   console.log("🚀 ~ CandidateCard ~ isInViewport:", isInViewport);
   const cardRef = useRef<HTMLDivElement>(null);
+  const t = useTranslations("common");
+  const locale = useLocale();
 
   useEffect(() => {
     const checkMobile = () => {
@@ -73,7 +76,7 @@ const CandidateCard = ({ candidate }: { candidate: Candidate }) => {
   }, [isMobile]);
 
   return (
-    <Link prefetch href={`candidate/${candidate.slug}`}>
+    <Link prefetch href={`/candidate/${candidate.slug}`}>
       <motion.div
         ref={cardRef}
         className="group relative h-full rounded-xl overflow-hidden bg-white shadow-md hover:shadow-xl transition-all duration-300 flex flex-col border border-candidate-male-100/50"
@@ -169,11 +172,11 @@ const CandidateCard = ({ candidate }: { candidate: Candidate }) => {
                     <div className="flex items-center justify-between">
                       {/* Stats - Compact */}
                       <div className="flex items-center gap-3 text-xs text-gray-700">
-                        <span>{candidate.age} yrs</span>
+                        <span>{candidate.age} {t("yrs")}</span>
                         <span>•</span>
-                        <span>{candidate.height} cm</span>
+                        <span>{candidate.height} {t("cm")}</span>
                         <span>•</span>
-                        <span>{candidate.weight} lb</span>
+                        <span>{candidate.weight} {t("lb")}</span>
                       </div>
 
                       <div className="flex items-center gap-1.5">

@@ -18,14 +18,14 @@ export const voteForCandidate = mutation({
       .first();
 
     if (!currentRoom) {
-      return { success: false, message: "No active round found." };
+      return { success: false, message: "No active room!" };
     }
 
-    const { round } = currentRoom;
-
-    // if (round !== "first" && round !== "second") {
-    if (round !== "first") {
-      return { success: false, message: "Voting is closed." };
+    const round = currentRoom.round;
+    
+    // Only allow voting when round is "voting"
+    if (round !== "voting") {
+      return { success: false, message: "Voting is not currently open." };
     }
 
     const normalizedKey = args.secretKey.toLowerCase().trim();
@@ -52,13 +52,10 @@ export const voteForCandidate = mutation({
 
     const { gender } = candidate;
 
-    // Check if already voted for this gender in this round
+    // Check if already voted for this gender
     if (
-      (round === "first" && gender === "male" && secretKeyRecord.firstRoundMale) ||
-      (round === "first" && gender === "female" && secretKeyRecord.firstRoundFemale) 
-      // ||
-      // (round === "second" && gender === "male" && secretKeyRecord.secondRoundMale) ||
-      // (round === "second" && gender === "female" && secretKeyRecord.secondRoundFemale)
+      (round === "voting" && gender === "male" && secretKeyRecord.firstRoundMale) ||
+      (round === "voting" && gender === "female" && secretKeyRecord.firstRoundFemale)
     ) {
       return {
         success: false,
@@ -91,26 +88,16 @@ export const voteForCandidate = mutation({
       });
     }
 
-    // Update secret key voting status based on round
+    // Update secret key voting status
     const updateData: {
       firstRoundMale?: boolean;
       firstRoundFemale?: boolean;
-      secondRoundMale?: boolean;
-      secondRoundFemale?: boolean;
     } = {};
 
-    if (round === "first") {
-      if (gender === "male") {
-        updateData.firstRoundMale = true;
-      } else {
-        updateData.firstRoundFemale = true;
-      }
-    } else if (round === "second") {
-      if (gender === "male") {
-        updateData.secondRoundMale = true;
-      } else {
-        updateData.secondRoundFemale = true;
-      }
+    if (gender === "male") {
+      updateData.firstRoundMale = true;
+    } else {
+      updateData.firstRoundFemale = true;
     }
 
     await ctx.db.patch(secretKeyRecord._id, updateData);

@@ -7,15 +7,19 @@ import CarouselComponent from "@/components/Carousel";
 import Footer from "@/components/Footer";
 import LivelyBackground from "@/components/LivelyBackground";
 
-import Link from "next/link";
+import { Link } from "@/i18n/routing";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Crown, Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
+import { useTranslations, useLocale } from "next-intl";
+import { usePathname } from "next/navigation";
 
 function HomeContentInner() {
   const searchParams = useSearchParams();
   const filter = searchParams.get("filter") || "mix";
+  const t = useTranslations("home");
+  const locale = useLocale();
 
   const metadata = useQuery(api.metadata.getActive);
 
@@ -28,7 +32,7 @@ function HomeContentInner() {
         <div className="max-w-7xl mx-auto ">
           <div className="w-full md:rounded-xl overflow-hidden max-w-full mx-auto">
             <CarouselComponent />
-            {round === "first" ? (
+            {round === "voting" ? (
               <motion.div
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -68,7 +72,7 @@ function HomeContentInner() {
                       <span className="w-3 h-3 bg-green-400 rounded-full shadow-lg shadow-green-400/50"></span>
                     </motion.div>
                     <h2 className="text-xl md:text-2xl font-bold drop-shadow-md">
-                      First Round Open Now!
+                      {t("votingOpenNow")}
                     </h2>
                   </motion.div>
                   <motion.p
@@ -77,51 +81,13 @@ function HomeContentInner() {
                     transition={{ delay: 0.3 }}
                     className="text-sm md:text-base text-white/95 font-medium"
                   >
-                    Cast your votes for the selection
+                    {t("castYourVotes")}
                   </motion.p>
                 </div>
               </motion.div>
-            ) : round === "second" ? (
-              <motion.div
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-                className="relative overflow-hidden bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 text-white py-5 px-4 md:py-6 md:px-6 shadow-lg text-center"
-              >
-                <div className="relative z-10">
-                  <motion.div
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
-                    className="flex items-center justify-center gap-3 mb-2"
-                  >
-                    <motion.div
-                      animate={{
-                        scale: [1, 1.2, 1],
-                      }}
-                      transition={{
-                        duration: 2,
-                        repeat: Infinity,
-                        ease: "easeInOut",
-                      }}
-                    >
-                      <span className="w-3 h-3 bg-green-400 rounded-full shadow-lg shadow-green-400/50"></span>
-                    </motion.div>
-                    <h2 className="text-xl md:text-2xl font-bold drop-shadow-md">
-                      Second Round Open Now!
-                    </h2>
-                  </motion.div>
-                  <motion.p
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.3 }}
-                    className="text-sm md:text-base text-white/95 font-medium"
-                  >
-                    Cast your votes for the selection
-                  </motion.p>
-                </div>
-              </motion.div>
-            ) : round === "result" ? (
+            ) : null}
+            {/* Results banner removed - results are admin-only */}
+            {false && round === "result" ? (
               <motion.div
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -166,7 +132,7 @@ function HomeContentInner() {
                       </motion.div>
                     </div>
                     <h2 className="text-2xl md:text-3xl font-bold drop-shadow-md">
-                      Results Available Now!
+                      {t("resultsAvailableNow")}
                     </h2>
                     {/* Decorative sparkles */}
                     <motion.div
@@ -190,7 +156,7 @@ function HomeContentInner() {
                     transition={{ delay: 0.4 }}
                     className="text-sm md:text-base text-white/95 mb-4 font-medium"
                   >
-                    Discover the champions of PU Selection
+                    {t("discoverChampions")}
                   </motion.p>
 
                   <motion.div
@@ -204,7 +170,7 @@ function HomeContentInner() {
                       id="results"
                       className="group relative inline-flex items-center gap-2 bg-white/20 hover:bg-white/30 backdrop-blur-sm text-white font-semibold text-base md:text-lg px-6 py-3 md:px-8 md:py-3.5 rounded-xl border-2 border-white/40 hover:border-white/60 transition-all duration-300 shadow-lg hover:shadow-xl hover:scale-105 active:scale-95"
                     >
-                      <span className="relative z-10">View Winners</span>
+                      <span className="relative z-10">{t("viewWinners")}</span>
                       <motion.span
                         animate={{ x: [0, 4, 0] }}
                         transition={{
@@ -226,9 +192,9 @@ function HomeContentInner() {
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, ease: "easeOut" }}
-                className="text-3xl text-center pt-6 font-bold font-quindelia bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 bg-clip-text text-transparent bg-[length:200%_auto] animate-gradient"
+                className={`text-3xl text-center pt-6 font-bold font-quindelia bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 bg-clip-text text-transparent bg-[length:200%_auto] animate-gradient ${locale === 'my' ? 'leading-tight' : ''}`}
               >
-                PU Selection
+                {t("title")}
               </motion.h1>
             )}
           </div>
@@ -251,7 +217,7 @@ export default function HomeContent() {
           <div className="max-w-full px-0 sm:px-0 lg:px-4 mx-auto relative z-10">
             <div className="max-w-7xl mx-auto">
               <div className="flex items-center justify-center h-[60vh]">
-                <div className="animate-pulse text-lg">Loading...</div>
+                <div className="animate-pulse text-lg">{useTranslations("common")("loading")}</div>
               </div>
             </div>
           </div>
