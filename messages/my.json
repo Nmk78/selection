@@ -117,7 +117,11 @@
     "useDifferentKey": "အခြား key သုံးမည်",
     "changeSavedKey": "သိမ်းထားသော key ကို Check စာမျက်နှာတွင် ပြောင်းနိုင်သည်။",
     "busyTitle": "ယခု ကြိုးစားသူ များလွန်းနေပါသည်",
-    "busyDesc": "တစ်မိနစ်အကြာတွင် ထပ်ကြိုးစားပါ။ သင့်မဲ မရောက်ရှိသေးပါ။"
+    "busyDesc": "တစ်မိနစ်အကြာတွင် ထပ်ကြိုးစားပါ။ သင့်မဲ မရောက်ရှိသေးပါ။",
+    "openPhoto": "ဓာတ်ပုံကို အပြည့်ကြည့်ရန်",
+    "closePhoto": "ပိတ်ရန်",
+    "prevPhoto": "ယခင် ဓာတ်ပုံ",
+    "nextPhoto": "နောက် ဓာတ်ပုံ"
   },
   "check": {
     "title": "Voting key စစ်ဆေးရန်",
@@ -380,7 +384,8 @@
     "fire": "မီး",
     "love": "သဘောကျတယ်",
     "cardReactions": "တုံ့ပြန်မှု {n} ခု - {list}",
-    "cardCheers": "အားပေးစကား {n} ခု"
+    "cardCheers": "အားပေးစကား {n} ခု",
+    "cardComments": "မှတ်ချက် {n} ခု"
   },
   "footer": {
     "brand": "PU Selection",

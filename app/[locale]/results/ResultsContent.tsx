@@ -82,7 +82,7 @@ export default function ResultsContent() {
     return (
       <Container className="pb-16">
         {header}
-        <div className="grid gap-6 pt-8 md:grid-cols-2 md:gap-10">
+        <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 md:gap-10">
           {[0, 1].map((i) => <div key={i} className="aspect-[4/5] animate-pulse rounded-lg bg-gray-100" />)}
         </div>
       </Container>
@@ -141,7 +141,7 @@ export default function ResultsContent() {
         </p>
       </header>
 
-      <div className="grid gap-10 pt-8 md:grid-cols-2 md:gap-10 md:pt-10">
+      <div className="grid grid-cols-1 gap-10 pt-8 md:grid-cols-2 md:gap-10 md:pt-10">
         <WinnerTile w={king} title={t("king")} gender="male" big priority />
         {/* On phones the queen is below the king, off the first screen: lazy */}
         <WinnerTile w={queen} title={t("queen")} gender="female" big />

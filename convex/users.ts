@@ -179,3 +179,31 @@ export const createFirstAdminInvite = internalMutation({
     return { success: true };
   },
 });
+
+// Take admin rights away from someone (their account stays, as a normal user),
+// and delete their invites so signing in again can't make them admin.
+// Internal: run it from the Convex dashboard or with
+// `npx convex run users:revokeAdmin '{"email":"someone@example.com"}'`.
+export const revokeAdmin = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, { email }) => {
+    const normalizedEmail = email.toLowerCase().trim();
+    const users = (await ctx.db.query("users").collect()).filter(
+      (u) => (u.email ?? "").toLowerCase().trim() === normalizedEmail
+    );
+    const admins = (await ctx.db.query("users").collect()).filter((u) => u.role === "admin");
+    const remaining = admins.filter((u) => !users.some((x) => x._id === u._id));
+    if (remaining.length === 0) {
+      throw new Error("That would leave no admins. Keep at least one.");
+    }
+    for (const u of users) {
+      if (u.role === "admin") await ctx.db.patch(u._id, { role: "user" });
+    }
+    const invites = await ctx.db
+      .query("invites")
+      .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
+      .collect();
+    for (const i of invites) await ctx.db.delete(i._id);
+    return { demoted: users.filter((u) => u.role === "admin").length, invitesDeleted: invites.length };
+  },
+});

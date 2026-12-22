@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { cn } from "@/lib/utils";
-import { finalistsDecided, resultsOut } from "@/convex/rounds";
+import { finalistsAnnounced, finalistsDecided, isStudentVoting, resultsOut } from "@/convex/rounds";
 import TieWarning from "./TieWarning";
 
 interface CurrentResultsProps {
@@ -42,7 +42,11 @@ export default function CurrentResults({ visible }: CurrentResultsProps) {
   const candidates = useQuery(api.candidates.getWithStats);
   const room = useQuery(api.metadata.getActive);
   const published = resultsOut(room?.round);
+  // Finalists are only real once First vote closes; before that the panel shows
+  // at most a "top N so far" line, and judge scores only once judging is announced.
   const finalistsFixed = finalistsDecided(room?.round);
+  const showJudges = finalistsAnnounced(room?.round);
+  const voting = isStudentVoting(room?.round);
 
   if (candidates === undefined) {
     return (
@@ -68,11 +72,12 @@ export default function CurrentResults({ visible }: CurrentResultsProps) {
   }
 
   const sorted = [...candidates].sort((a, b) => a.rank - b.rank);
-  const hasFinalists = sorted.some((c) => c.isFinalist);
+  const isFinalist = (c: (typeof sorted)[number]) => finalistsFixed && c.isFinalist;
+  const hasFinalists = sorted.some(isFinalist);
 
   const groups = [
-    { key: "male" as const, title: "King & Prince", list: sorted.filter((c) => c.gender === "male") },
-    { key: "female" as const, title: "Queen & Princess", list: sorted.filter((c) => c.gender === "female") },
+    { key: "male" as const, title: "King & Prince", list: sorted.filter((c) => c.gender === "male"), cut: room?.maleForSecondRound ?? 0 },
+    { key: "female" as const, title: "Queen & Princess", list: sorted.filter((c) => c.gender === "female"), cut: room?.femaleForSecondRound ?? 0 },
   ];
 
   return (
@@ -90,7 +95,7 @@ export default function CurrentResults({ visible }: CurrentResultsProps) {
             </h4>
             <span className="flex gap-3 text-xs text-gray-500">
               <span className="w-12 text-right">Votes</span>
-              <span className="w-12 text-right">Judges</span>
+              {showJudges && <span className="w-12 text-right">Judges</span>}
             </span>
           </div>
           {g.list.length === 0 ? (
@@ -101,25 +106,30 @@ export default function CurrentResults({ visible }: CurrentResultsProps) {
             <ol className={cn("divide-y rounded-md border", GROUP_TONE[g.key].list)}>
               {g.list.map((c, i) => {
                 const title = published && i < 2 ? TITLES[g.key][i] : null;
-                const out = hasFinalists && !c.isFinalist;
+                const fin = isFinalist(c);
+                const out = hasFinalists && !fin;
+                // While students vote, a dashed line under the current top N
+                const cutHere =
+                  voting && g.cut > 0 && i === g.cut - 1 && i < g.list.length - 1 && g.list.some((x) => x.totalVotes > 0);
                 return (
                   <li
                     key={c.id}
-                    className={cn("flex min-h-11 items-center gap-3 px-3 py-2", out && "text-gray-400")}
+                    title={cutHere ? `Top ${g.cut} so far` : undefined}
+                    className={cn("flex min-h-11 items-center gap-3 px-3 py-2", out && "text-gray-400", cutHere && "border-b-2 border-dashed border-b-gray-300")}
                   >
                     <span className="w-5 shrink-0 text-right text-sm tabular-nums text-gray-500">{i + 1}</span>
                     <span className="min-w-0 flex-1">
                       <span className={cn("block truncate text-sm", out ? "text-gray-500" : "text-gray-900")}>
                         {c.name}
                       </span>
-                      {(c.isFinalist || title) && (
+                      {(fin || title) && (
                         <span className="mt-0.5 flex flex-wrap gap-1">
                           {title && (
                             <span className={cn("rounded px-1.5 py-px text-[11px] font-semibold", GROUP_TONE[g.key].title)}>
                               {title}
                             </span>
                           )}
-                          {c.isFinalist && (
+                          {fin && (
                             <span className={cn("rounded border px-1.5 py-px text-[11px]", GROUP_TONE[g.key].finalist)}>
                               Finalist
                             </span>
@@ -130,9 +140,11 @@ export default function CurrentResults({ visible }: CurrentResultsProps) {
                     <span className="w-12 shrink-0 text-right text-sm tabular-nums text-gray-700">
                       {c.totalVotes.toLocaleString()}
                     </span>
-                    <span className={cn("w-12 shrink-0 text-right text-sm font-medium tabular-nums", out ? "text-gray-500" : GROUP_TONE[g.key].score)}>
-                      {out ? "—" : c.totalRating.toFixed(0)}
-                    </span>
+                    {showJudges && (
+                      <span className={cn("w-12 shrink-0 text-right text-sm font-medium tabular-nums", out ? "text-gray-500" : GROUP_TONE[g.key].score)}>
+                        {out ? "—" : c.totalRating.toFixed(0)}
+                      </span>
+                    )}
                   </li>
                 );
               })}
@@ -142,7 +154,9 @@ export default function CurrentResults({ visible }: CurrentResultsProps) {
       ))}
       <p className="text-xs text-gray-500 md:col-span-2">
         {!finalistsFixed
-          ? "Finalists shown are the current top by student votes; they are fixed when First vote closes."
+          ? voting
+            ? "Ranked by student votes so far. The dashed line marks the current top; finalists are fixed when First vote closes."
+            : "Rankings start when First vote opens."
           : hasFinalists
             ? "Finalists are ranked by judge total; student votes only break ties."
             : "Ranked by the scoring rule of this event."}

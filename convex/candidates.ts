@@ -445,8 +445,9 @@ export const getAllImages = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", activeMetadata._id))
       .collect();
 
-    const allImages = candidates.flatMap((c) => c.carouselImages);
-    return allImages;
+    // Every photo of every candidate (profile photo too), each once
+    const allImages = candidates.flatMap((c) => [c.profileImage, ...c.carouselImages]).filter(Boolean);
+    return [...new Set(allImages)];
   },
 });
 

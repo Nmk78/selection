@@ -28,10 +28,11 @@ function randomCode(length: number): string {
 
 const randomKey = () => randomCode(KEY_LENGTH);
 
-// Judge codes: 10 characters from the same alphabet (about 8 × 10^14
-// combinations). Codes typed by an admin must be at least this long too.
-// Shorter codes already in older rooms keep working for those rooms.
-export const JUDGE_CODE_LENGTH = 10;
+// Judge codes: 3 to 5 characters (the owner's choice, easy to type on stage).
+// Random ones are 5 characters from the same alphabet. Guessing is held back by
+// the judge-code rate limit and by codes only working while judging is open.
+export const JUDGE_CODE_MIN = 3;
+export const JUDGE_CODE_MAX = 5;
 
 // Get all secret keys for active room
 export const getAll = query({
@@ -132,8 +133,8 @@ export const check = mutation({
 });
 
 // Add a judge code to the live event. With no code given (the admin page),
-// the server makes a random 10-character one. A typed code must be at least
-// 10 characters.
+// the server makes a random 5-character one. A typed code must be 3 to 5
+// characters.
 export const addSpecialKey = mutation({
   args: {
     // Ignored: the signed-in admin is recorded instead. Kept so older clients still work.
@@ -151,8 +152,8 @@ export const addSpecialKey = mutation({
     let code: string;
     if (args.specialSecretKey !== undefined && normalizeKey(args.specialSecretKey) !== "") {
       code = normalizeKey(args.specialSecretKey);
-      if (code.length < JUDGE_CODE_LENGTH) {
-        throw new Error(`A judge code must be at least ${JUDGE_CODE_LENGTH} characters. Leave it empty to get a random one.`);
+      if (code.length < JUDGE_CODE_MIN || code.length > JUDGE_CODE_MAX) {
+        throw new Error(`A judge code must be ${JUDGE_CODE_MIN} to ${JUDGE_CODE_MAX} characters. Leave it empty to get a random one.`);
       }
       // Case-insensitive, to catch older capitalised codes
       if (await findJudgeKey(ctx, activeMetadata._id, code)) {
@@ -160,11 +161,13 @@ export const addSpecialKey = mutation({
       }
     } else {
       let attempts = 0;
+      let taken = true;
       do {
-        code = randomCode(JUDGE_CODE_LENGTH);
+        code = randomCode(JUDGE_CODE_MAX);
+        taken = !!(await findJudgeKey(ctx, activeMetadata._id, code));
         attempts++;
-      } while ((await findJudgeKey(ctx, activeMetadata._id, code)) && attempts < 10);
-      if (attempts >= 10) throw new Error("Couldn't make a new judge code. Try again.");
+      } while (taken && attempts < 10);
+      if (taken) throw new Error("Couldn't make a new judge code. Try again.");
     }
 
     const id = await ctx.db.insert("specialSecretKeys", {

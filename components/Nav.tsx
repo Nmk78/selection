@@ -158,7 +158,7 @@ export default function Nav() {
               {/* bg-clip-text only paints inside the box, and the script's tall letters reach
                   above its line, so the box gets extra room (padding) that the
                   negative margins take back out of the layout */}
-              <span className="-my-2 ml-1 inline-block whitespace-nowrap bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 bg-[length:200%_auto] bg-clip-text px-1 py-2 pr-3 font-quindelia text-[1.7rem] leading-[1.15] text-transparent animate-gradient motion-reduce:animate-none md:text-[1.9rem] md:leading-[1.1]">
+              <span className="-my-2 ml-1 inline-block whitespace-nowrap bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 bg-[length:200%_auto] bg-clip-text px-1 py-2 pr-3 font-quindelia text-[1.4rem] leading-[1.15] min-[390px]:text-[1.7rem] text-transparent animate-gradient motion-reduce:animate-none md:text-[1.9rem] md:leading-[1.1]">
                 {tNav("title")}
               </span>
               <span className="hidden whitespace-nowrap pl-2 text-[11px] font-medium leading-none text-candidate-male-600/80 md:block">
@@ -252,7 +252,7 @@ export default function Nav() {
           </div>
 
           {/* Right cluster: language switch on every screen, user button, menu button below lg */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 min-[390px]:gap-1.5 sm:gap-2">
             <LanguageToggle />
             <Authenticated>
               <UserButton />

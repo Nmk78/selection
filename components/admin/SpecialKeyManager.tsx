@@ -61,13 +61,13 @@ export default function SpecialKeyManager({
   const addSpecialKey = useMutation(api.secretKeys.addSpecialKey);
   const linkFor = useJudgeLink();
 
-  // Empty field: the server makes a random 10-character code. A typed code
-  // must be at least 10 characters (older, shorter codes keep working).
+  // Empty field: the server makes a random 5-character code. A typed code
+  // must be 3 to 5 characters.
   const addJudgeKey = async () => {
     setError(null);
     const value = specialKey.replace(/\s+/g, "").toLowerCase();
-    if (value && value.length < 10) {
-      setError("A typed judge code must be at least 10 characters. Leave the field empty to get a random one.");
+    if (value && (value.length < 3 || value.length > 5)) {
+      setError("A typed judge code must be 3 to 5 characters. Leave the field empty to get a random one.");
       return;
     }
     if (value && codes.includes(value)) {
@@ -133,7 +133,7 @@ export default function SpecialKeyManager({
             </Button>
           </div>
           <p className="text-xs text-gray-500">
-            Add code makes a random 10-character code. To use your own, type at least 10 characters; codes are saved in lower case.
+            Add code makes a random 5-character code. To use your own, type 3 to 5 characters; codes are saved in lower case.
           </p>
           {error && <ErrorNote>{error}</ErrorNote>}
         </form>

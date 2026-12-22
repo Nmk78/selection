@@ -19,7 +19,7 @@ export function ArchiveCandidateDetailPage({ archiveId, slug }: { archiveId: str
   if (result === undefined) {
     return (
       <Container className="pb-16 pt-14">
-        <div className="grid gap-6 md:grid-cols-2 md:gap-14">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-14">
           <div className="aspect-[4/5] animate-pulse rounded-lg bg-gray-100" />
           <div className="space-y-3">
             <div className="h-3 w-24 animate-pulse rounded bg-gray-100" />

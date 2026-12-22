@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { GraduationCap } from "lucide-react";
+import { GraduationCap, MessageCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/routing";
 import Photo from "./site/Photo";
@@ -82,6 +82,7 @@ export default function CandidateCard({
 
   const open = phone ? onScreen : hovered;
   const reactionTotal = mix ? Object.values(mix.reactions).reduce<number>((a, n) => a + (n ?? 0), 0) : 0;
+  const cheerTotal = mix?.cheers ?? 0;
   const hobbies = candidate.hobbies ?? [];
   const stats = [
     candidate.age ? `${candidate.age} ${t("yrs")}` : null,
@@ -115,7 +116,7 @@ export default function CandidateCard({
           />
         </div>
 
-        {(isFinalist || reactionTotal > 0) && (
+        {(isFinalist || reactionTotal > 0 || cheerTotal > 0) && (
           <div className="absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-1.5">
             {isFinalist && (
               <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-r from-amber-400 to-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-950 shadow-md">
@@ -123,7 +124,12 @@ export default function CandidateCard({
                 {t("finalist")}
               </span>
             )}
-            {reactionTotal > 0 && <ReactionChip reactions={mix!.reactions} total={reactionTotal} male={male} />}
+            {(reactionTotal > 0 || cheerTotal > 0) && (
+              <span className="ml-auto flex shrink-0 flex-col items-end gap-1">
+                {reactionTotal > 0 && <ReactionChip reactions={mix!.reactions} total={reactionTotal} male={male} />}
+                {cheerTotal > 0 && <CommentChip count={cheerTotal} male={male} />}
+              </span>
+            )}
           </div>
         )}
 
@@ -238,7 +244,7 @@ function ReactionChip({
     <span
       role="img"
       aria-label={t("cardReactions", { n: total, list: top.map((r) => t(r.kind)).join(", ") })}
-      className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/85 py-1 pl-2 pr-2.5 text-xs shadow-md ring-1 ring-black/5 backdrop-blur-md"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/85 py-1 pl-2 pr-2.5 text-xs shadow-md ring-1 ring-black/5 backdrop-blur-md"
     >
       <span aria-hidden className="flex items-center gap-px text-[13px] leading-none">
         {top.map((r) => (
@@ -258,3 +264,19 @@ function ReactionChip({
   );
 }
 
+// Under the reactions: how many comments (cheers) the candidate has, 99+ at most.
+function CommentChip({ count, male }: { count: number; male: boolean }) {
+  const t = useTranslations("cheers");
+  return (
+    <span
+      role="img"
+      aria-label={t("cardComments", { n: count })}
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/85 py-1 pl-2 pr-2.5 text-xs shadow-md ring-1 ring-black/5 backdrop-blur-md"
+    >
+      <MessageCircle aria-hidden className={cn("h-3.5 w-3.5", male ? "text-candidate-male-600" : "text-candidate-female-600")} />
+      <span aria-hidden className={cn("font-bold tabular-nums", male ? "text-candidate-male-700" : "text-candidate-female-700")}>
+        {count > 99 ? "99+" : count}
+      </span>
+    </span>
+  );
+}

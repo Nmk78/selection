@@ -117,7 +117,7 @@ function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchiv
       transition={{ duration: 0.35, ease: "easeOut" }}
       className={band}
     >
-      <div className="grid gap-6 px-5 py-7 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-12 md:px-10 md:py-9 lg:px-12">
+      <div className="grid grid-cols-1 gap-6 px-5 py-7 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-12 md:px-10 md:py-9 lg:px-12">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-[13px] font-medium leading-5 text-white/90">
             {s.live ? <LiveDot /> : Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}

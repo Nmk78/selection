@@ -22,13 +22,13 @@ export default function CarouselComponent() {
       const j = Math.floor(Math.random() * (i + 1));
       [a[i], a[j]] = [a[j], a[i]];
     }
-    // At most 12 photos a visit: the strip autoplays, so every photo in it is
-    // eventually downloaded, and an event can have 70+ photos
-    return a.slice(0, 12);
+    // Every photo of the event, shuffled. They load lazily as the strip moves,
+    // resized by next/image, so only what's been shown is downloaded.
+    return a;
   }, [images]);
 
   // As in production: one photo across on phones, two on tablets, five on desktop,
-  // edge to edge, each with its "3 / 12" counter
+  // edge to edge, each with its "3 / 40" counter
   const item = "basis-full pl-0 md:basis-1/2 lg:basis-1/5";
 
   if (!images) {

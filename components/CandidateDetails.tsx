@@ -20,6 +20,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import Photo from "./site/Photo";
+import { PhotoStage } from "./site/PhotoGallery";
 import Container from "./site/Container";
 import CandidateCheers from "./CandidateCheers";
 import CrownMark from "./candidate/CrownMark";
@@ -201,14 +202,17 @@ export default function CandidateDetails(props: CandidateProps) {
       <Backdrop gender={gender} />
 
       <Container className="md:pb-20">
-        <div className={cn("grid gap-6 md:grid-cols-2 md:gap-14", award ? "pt-9 md:pt-12" : "pt-5 md:pt-10")}>
+        <div className={cn("grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-14", award ? "pt-9 md:pt-12" : "pt-5 md:pt-10")}>
           {/* Photos: a gradient frame with the crown (or tiara) set on top */}
-          <div className="md:sticky md:top-24 md:self-start">
+          <div className="min-w-0 md:sticky md:top-24 md:self-start">
             <div className="relative">
               <div className={cn("rounded-[22px] bg-gradient-to-br p-[3px] shadow-2xl", th.frame, th.frameShadow)}>
-                <Photo
-                  src={photos[current]}
+                <PhotoStage
+                  photos={photos}
                   name={name}
+                  index={current}
+                  onIndexChange={setCurrent}
+                  autoPlay
                   priority
                   sizes="(max-width: 768px) 100vw, (max-width: 1152px) 50vw, 540px"
                   className="aspect-[4/5] rounded-[19px]"
@@ -218,12 +222,12 @@ export default function CandidateDetails(props: CandidateProps) {
               {award && (
                 <span
                   className={cn(
-                    "absolute -top-5 left-1/2 inline-flex h-10 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r px-4 text-sm font-semibold text-white shadow-lg ring-4 ring-white",
+                    "absolute -top-5 left-1/2 inline-flex h-10 max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r px-4 text-sm font-semibold text-white shadow-lg ring-4 ring-white",
                     th.badge
                   )}
                 >
-                  <CrownMark gender={gender} className="h-[18px] w-[18px]" />
-                  {award}
+                  <CrownMark gender={gender} className="h-[18px] w-[18px] shrink-0" />
+                  <span className="truncate">{award}</span>
                 </span>
               )}
             </div>
@@ -250,7 +254,7 @@ export default function CandidateDetails(props: CandidateProps) {
           </div>
 
           {/* Details */}
-          <div>
+          <div className="min-w-0">
             <h1
               className={cn(
                 "bg-gradient-to-r bg-clip-text pb-1 text-[28px] font-bold leading-tight tracking-tight text-transparent md:text-[40px]",

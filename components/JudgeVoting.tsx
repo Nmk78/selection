@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Loader2, Maximize2 } from "lucide-react";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
@@ -19,6 +19,7 @@ import {
 import { toast } from "@/hooks/use-toast";
 import Container from "./site/Container";
 import Photo from "./site/Photo";
+import { PhotoLightbox, PhotoStage } from "./site/PhotoGallery";
 import GenderMark from "./site/GenderMark";
 import { plainText } from "@/lib/text";
 import { cn } from "@/lib/utils";
@@ -146,6 +147,7 @@ function CandidateStep({
   const tCandidate = useTranslations("candidate");
   const [current, setCurrent] = useState(0);
   const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(false);
   const desktop = useIsDesktop();
   const photos = [
     candidate.profileImage,
@@ -156,26 +158,64 @@ function CandidateStep({
 
   return (
     <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-10">
-      {/* Phones: swipe through the photos, the next one peeking in */}
-      <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:hidden">
-        {photos.map((src, i) => (
-          <Photo
-            key={src + i}
-            src={src}
-            name={candidate.name}
-            priority={i === 0 && !desktop}
-            sizes="180px"
-            // Small enough that the first rating row is on the first screen
-            className="h-56 w-[11.2rem] shrink-0 snap-start rounded-lg"
-          />
-        ))}
+      {/* Phones: swipe through the photos, the next one peeking in; tap one to see it full screen */}
+      <div className="md:hidden">
+        <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+          {photos.map((src, i) => (
+            <button
+              key={src + i}
+              type="button"
+              onClick={() => {
+                setCurrent(i);
+                setFull(true);
+              }}
+              aria-label={`${tCandidate("openPhoto")} ${i + 1}`}
+              className="group relative shrink-0 snap-start rounded-xl outline-none ring-1 ring-black/5 focus-visible:ring-2 focus-visible:ring-candidate-male-500"
+            >
+              <Photo
+                src={src}
+                name={candidate.name}
+                priority={i === 0 && !desktop}
+                sizes="200px"
+                // Small enough that the first rating row is on the first screen
+                className="h-60 w-48 rounded-xl"
+              />
+              {i === 0 && photos.length > 1 && (
+                <span className="absolute bottom-2 left-2 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">
+                  1 / {photos.length}
+                </span>
+              )}
+              <span className="absolute bottom-2 right-2 grid h-7 w-7 place-items-center rounded-full bg-black/35 text-white backdrop-blur-sm">
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden />
+              </span>
+            </button>
+          ))}
+        </div>
+        <PhotoLightbox
+          open={full}
+          onOpenChange={setFull}
+          photos={photos}
+          name={candidate.name}
+          index={current}
+          onIndexChange={setCurrent}
+        />
       </div>
 
-      {/* Larger screens: main photo and thumbnails, as on the candidate page */}
+      {/* Larger screens: the main photo (click for full screen) and thumbnails */}
       <div className="hidden md:sticky md:top-40 md:block md:self-start">
-        <Photo src={photos[current]} name={candidate.name} priority={desktop} sizes="(max-width: 1152px) 40vw, 440px" className="aspect-[4/5] rounded-lg" />
+        {desktop && (
+          <PhotoStage
+            photos={photos}
+            name={candidate.name}
+            index={current}
+            onIndexChange={setCurrent}
+            priority
+            sizes="(max-width: 1152px) 40vw, 440px"
+            className="aspect-[4/5] rounded-xl shadow-sm ring-1 ring-black/5"
+          />
+        )}
         {photos.length > 1 && (
-          <div className="-m-1 mt-1 flex gap-2 overflow-x-auto p-1">
+          <div className="-m-1 mt-2 flex gap-2 overflow-x-auto p-1">
             {photos.map((src, i) => (
               <button
                 key={src + i}
@@ -184,11 +224,11 @@ function CandidateStep({
                 aria-label={`${tCandidate("gallery")} ${i + 1}`}
                 aria-pressed={i === current}
                 className={cn(
-                  "shrink-0 rounded-md transition-opacity",
-                  i === current ? "opacity-100 ring-1 ring-gray-900 ring-offset-2" : "opacity-60 hover:opacity-100"
+                  "shrink-0 rounded-lg transition-opacity",
+                  i === current ? "opacity-100 ring-2 ring-candidate-male-500 ring-offset-2" : "opacity-60 hover:opacity-100"
                 )}
               >
-                <Photo src={src} name={candidate.name} compact sizes="48px" fetchPriority="low" className="h-16 w-12 rounded-md" />
+                <Photo src={src} name={candidate.name} compact sizes="56px" fetchPriority="low" className="h-[4.5rem] w-14 rounded-lg" />
               </button>
             ))}
           </div>

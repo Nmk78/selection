@@ -61,7 +61,7 @@ export default function UserButton() {
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-100 text-xs font-medium text-gray-700">
           {initials}
         </span>
-        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isOpen && "rotate-180")} />
+        <ChevronDown className={cn("hidden h-3.5 w-3.5 transition-transform min-[390px]:block", isOpen && "rotate-180")} />
       </button>
 
       {isOpen && (

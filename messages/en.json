@@ -117,7 +117,11 @@
     "useDifferentKey": "Use a different key",
     "changeSavedKey": "Change your saved key on the Check page.",
     "busyTitle": "Too many tries right now",
-    "busyDesc": "Try again in a minute. Your vote wasn't recorded."
+    "busyDesc": "Try again in a minute. Your vote wasn't recorded.",
+    "openPhoto": "View photo full screen",
+    "closePhoto": "Close",
+    "prevPhoto": "Previous photo",
+    "nextPhoto": "Next photo"
   },
   "check": {
     "title": "Check your voting key",
@@ -380,7 +384,8 @@
     "fire": "Fire",
     "love": "Adore",
     "cardReactions": "{n, plural, one {# reaction} other {# reactions}}: {list}",
-    "cardCheers": "{n, plural, one {# cheer} other {# cheers}}"
+    "cardCheers": "{n, plural, one {# cheer} other {# cheers}}",
+    "cardComments": "{n, plural, one {# comment} other {# comments}}"
   },
   "footer": {
     "brand": "PU Selection",
