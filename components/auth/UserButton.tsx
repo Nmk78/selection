@@ -4,13 +4,9 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useState, useRef, useEffect } from "react";
-import {
-  LogOut, ChevronDown, Settings,
-  Sparkles,
-  ShieldCheck
-} from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-import { useRouter } from "next/navigation";
+import { LogOut, ChevronDown, Settings } from "lucide-react";
+import { useRouter } from "@/i18n/routing";
+import { cn } from "@/lib/utils";
 
 export default function UserButton() {
   const { signOut } = useAuthActions();
@@ -54,136 +50,67 @@ export default function UserButton() {
 
   return (
     <div className="relative" ref={dropdownRef}>
-      <motion.button
+      <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="relative flex items-center gap-2.5 px-3 py-2 rounded-xl font-semibold text-sm overflow-hidden group"
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        aria-label={user.name || user.email || "User"}
+        className="flex h-11 items-center gap-1 rounded-md px-1 text-gray-500 transition-colors hover:text-gray-900"
       >
-        {/* Gradient background */}
-        <div className="absolute inset-0 bg-gradient-to-r from-candidate-male-100 via-candidate-female-50 to-candidate-male-100 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-        
-        {/* Avatar with gradient border */}
-        <div className="relative">
-          <div className="absolute inset-0 bg-gradient-to-r from-candidate-male-500 to-candidate-female-500 rounded-full blur-sm opacity-0 group-hover:opacity-50 transition-opacity duration-300" />
-          <div className="relative w-8 h-8 rounded-full bg-gradient-to-br from-candidate-male-600 to-candidate-female-500 flex items-center justify-center text-white text-xs font-bold shadow-lg">
-            {initials}
-          </div>
-          {isAdmin && (
-            <div className="absolute -top-1 -right-1">
-              <Sparkles className="w-3.5 h-3.5 text-candidate-female-500 fill-candidate-female-500" />
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-100 text-xs font-medium text-gray-700">
+          {initials}
+        </span>
+        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isOpen && "rotate-180")} />
+      </button>
+
+      {isOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setIsOpen(false)}
+          />
+          <div
+            role="menu"
+            className="absolute right-0 z-50 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+          >
+            <div className="border-b border-gray-100 px-4 py-3">
+              <p className="truncate text-sm font-medium text-gray-900">
+                {user.name || "User"}
+              </p>
+              <p className="truncate text-sm text-gray-500">{user.email}</p>
+              {isAdmin && (
+                <p className="mt-1 text-xs text-gray-500">Administrator</p>
+              )}
             </div>
-          )}
-        </div>
 
-        <ChevronDown
-          className={`w-4 h-4 text-candidate-male-700 transition-transform duration-300 relative z-10 ${
-            isOpen ? "rotate-180" : ""
-          }`}
-        />
-      </motion.button>
+            {isAdmin && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsOpen(false);
+                  router.push("/admin");
+                }}
+                className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-900"
+              >
+                <Settings className="h-4 w-4 text-gray-400" />
+                Dashboard
+              </button>
+            )}
 
-      <AnimatePresence>
-        {isOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-40"
-              onClick={() => setIsOpen(false)}
-            />
-            <motion.div
-              initial={{ opacity: 0, y: -10, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.95 }}
-              transition={{ duration: 0.2 }}
-              className="absolute right-0 mt-2 w-72 bg-white/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-candidate-male-100/50 overflow-hidden z-50"
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleSignOut}
+              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-900"
             >
-              {/* Header with gradient */}
-              <div className="relative p-5 bg-gradient-to-br from-candidate-male-50 via-candidate-female-50/50 to-candidate-male-50 border-b border-candidate-male-100/50">
-                {/* Decorative sparkles */}
-                <div className="absolute top-3 right-3">
-                  <Sparkles className="w-4 h-4 text-candidate-female-400 animate-pulse" />
-                </div>
-
-                <div className="flex items-center gap-4">
-                  <div className="relative">
-                    <div className="absolute inset-0 bg-gradient-to-r from-candidate-male-500 to-candidate-female-500 rounded-full blur-md opacity-50" />
-                    <div className="relative w-14 h-14 rounded-full bg-gradient-to-br from-candidate-male-600 to-candidate-female-500 flex items-center justify-center text-white text-lg font-bold shadow-lg">
-                      {initials}
-                    </div>
-                    {isAdmin && (
-                      <div className="absolute -top-1 -right-1 bg-candidate-female-500 rounded-full p-1 shadow-md">
-                        <ShieldCheck className="w-4 h-4 text-white" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-candidate-male-900 truncate text-base">
-                      {user.name || "User"}
-                    </p>
-                    <p className="text-sm text-candidate-male-600/70 truncate mt-0.5">
-                      {user.email}
-                    </p>
-                    {isAdmin && (
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-candidate-female-700 bg-gradient-to-r from-candidate-female-100 to-candidate-male-100 rounded-full px-3 py-1 w-fit"
-                      >
-                        <ShieldCheck className="w-3 h-3 text-candidate-female-500" />
-                        <span>Administrator</span>
-                      </motion.div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Menu Items */}
-              <div className="p-2">
-                {isAdmin && (
-                  <motion.button
-                    onClick={() => {
-                      setIsOpen(false);
-                      router.push("/admin");
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium text-candidate-male-700 hover:bg-gradient-to-r hover:from-candidate-male-50 hover:to-candidate-female-50 rounded-xl transition-all duration-200 group"
-                    whileHover={{ x: 4 }}
-                    whileTap={{ scale: 0.98 }}
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-candidate-male-100 to-candidate-female-100 flex items-center justify-center group-hover:scale-110 transition-transform">
-                      <Settings className="w-4 h-4 text-candidate-male-600" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="font-semibold">Dashboard</p>
-                      <p className="text-xs text-candidate-male-600/60">
-                        Manage system
-                      </p>
-                    </div>
-                    <ChevronDown className="w-4 h-4 text-candidate-male-400 rotate-[-90deg]" />
-                  </motion.button>
-                )}
-
-                <motion.button
-                  onClick={handleSignOut}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium text-red-600 hover:bg-red-50 rounded-xl transition-all duration-200 group mt-1"
-                  whileHover={{ x: 4 }}
-                  whileTap={{ scale: 0.98 }}
-                >
-                  <div className="w-9 h-9 rounded-lg bg-red-100 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <LogOut className="w-4 h-4 text-red-600" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="font-semibold">Sign Out</p>
-                    <p className="text-xs text-red-600/60">Leave session</p>
-                  </div>
-                </motion.button>
-              </div>
-
-              {/* Footer decoration */}
-              <div className="h-px bg-gradient-to-r from-transparent via-candidate-male-200 to-transparent" />
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+              <LogOut className="h-4 w-4 text-gray-400" />
+              Sign Out
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

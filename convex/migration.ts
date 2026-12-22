@@ -1,4 +1,4 @@
-import { mutation } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { generateSlug } from "./help";
 
@@ -32,7 +32,8 @@ type LegacyCandidate = {
 };
 
 
-export const migrateCandidates = mutation({
+// Internal: run from the Convex dashboard or `npx convex run`, never from the browser.
+export const migrateCandidates = internalMutation({
   args: {
     docs: v.array(v.any()),
   },
@@ -58,7 +59,7 @@ export const migrateCandidates = mutation({
       await ctx.db.insert("candidates", {
         roomId: activeRoomId,
         name: getString(raw.name),
-        slug: generateSlug(getString(raw.name)),
+        slug: generateSlug(getString(raw.name)) || "candidate",
         intro: getString(raw.intro),
         gender,
         major: getString(raw.major),
@@ -78,7 +79,8 @@ export const migrateCandidates = mutation({
 });
 
 // Migration script to add slugs to all existing candidates
-export const addSlugsToCandidates = mutation({
+// Internal: run from the Convex dashboard or `npx convex run`, never from the browser.
+export const addSlugsToCandidates = internalMutation({
   handler: async (ctx) => {
     // Get all candidates
     const allCandidates = await ctx.db.query("candidates").collect();

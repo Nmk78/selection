@@ -10,6 +10,7 @@ import {
 import Image from "next/image";
 import { X } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { useAdminAuthHeaders } from "@/lib/useAdminAuthHeaders";
 
 export const MultiImageUploader = forwardRef((_, ref) => {
   const [files, setFiles] = useState<File[]>([]);
@@ -18,7 +19,10 @@ export const MultiImageUploader = forwardRef((_, ref) => {
     setFiles((prevFiles) => [...prevFiles, ...acceptedFiles]);
   }, []);
 
+  const getAuthHeaders = useAdminAuthHeaders();
   const { startUpload, routeConfig } = useUploadThing("imageUploader", {
+    // The upload route only accepts signed-in admins
+    headers: getAuthHeaders,
     onClientUploadComplete: () => {
       toast({
         title: "Succeed",

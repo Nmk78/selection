@@ -1,7 +1,21 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { generateSlug } from "./help";
-import { calculateCandidateScores } from "./scoreCalculation";
+import { findTies, scoreRoom } from "./scoreCalculation";
+import {
+  canSeeScores,
+  findJudgeKey,
+  getActiveRoom,
+  getAdminUserId,
+  getJudgeShortlist,
+  judgingStarted,
+  requireAdmin,
+} from "./authz";
+import { finalistsAnnounced, isJudging, normalizeRound } from "./rounds";
+
+// Neutral order for finalist lists: by id, so the order says nothing about the vote
+const byId = <T extends { _id: string }>(list: T[]) =>
+  [...list].sort((a, b) => (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
 
 // Fisher-Yates shuffle algorithm
 function shuffleArray<T>(array: T[]): T[] {
@@ -40,10 +54,10 @@ export const getAll = query({
     //     .withIndex("by_roomId", (q) => q.eq("roomId", activeMetadata._id))
     //     .collect();
 
-    //   const candidatesWithStats = calculateCandidateScores(candidates, votes);
+    //   const candidatesWithStats = scoreRoom(activeMetadata, candidates, votes);
 
     //   const sorted = candidatesWithStats.sort(
-    //     (a, b) => b.combinedScore - a.combinedScore
+    //     (a, b) => a.rank - b.rank
     //   );
 
     //   const males = sorted.filter((c) => c.gender === "male");
@@ -71,12 +85,18 @@ export const getByRoomId = query({
 });
 
 // Get candidate by ID
+// Slugs are only unique within a room, so look in the active room only.
+// Candidates from earlier events are served by archive.getArchivedCandidateBySlug.
 export const getBySlug = query({
   args: { slug: v.string() },
   handler: async (ctx, args) => {
+    const activeRoom = await getActiveRoom(ctx);
+    if (!activeRoom) return null;
     return await ctx.db
       .query("candidates")
-      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .withIndex("by_slug_roomId", (q) =>
+        q.eq("slug", args.slug).eq("roomId", activeRoom._id)
+      )
       .first();
   },
 });
@@ -92,6 +112,9 @@ export const getById = query({
 export const getWithStats = query({
   args: {},
   handler: async (ctx) => {
+    if (!(await getAdminUserId(ctx))) {
+      return [];
+    }
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
@@ -111,7 +134,7 @@ export const getWithStats = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", activeMetadata._id))
       .collect();
 
-    const candidatesWithStats = calculateCandidateScores(candidates, votes);
+    const candidatesWithStats = scoreRoom(activeMetadata, candidates, votes);
 
     // Add id field for compatibility
     const candidatesWithId = candidatesWithStats.map((c) => ({
@@ -119,9 +142,9 @@ export const getWithStats = query({
       id: c._id,
     }));
 
-    // Sort by combinedScore descending
+    // Final order (scoreRoom applies the room's scoring rule)
     return candidatesWithId.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
   },
 });
@@ -134,7 +157,7 @@ export const getWithStatsForLeaderboard = query({
       .withIndex("by_active", (q) => q.eq("active", true))
       .first();
 
-    if (!activeMetadata) {
+    if (!activeMetadata || !(await canSeeScores(ctx, activeMetadata))) {
       return [];
     }
 
@@ -159,31 +182,31 @@ export const getWithStatsForLeaderboard = query({
       .collect();
 
     // Calculate stats for all male candidates
-    const malesWithStatsRaw = calculateCandidateScores(allMaleCandidates, votes);
+    const malesWithStatsRaw = scoreRoom(activeMetadata, allMaleCandidates, votes);
     const malesWithStats = malesWithStatsRaw.map((c) => ({
       ...c,
       id: c._id,
     }));
 
     // Calculate stats for all female candidates
-    const femalesWithStatsRaw = calculateCandidateScores(allFemaleCandidates, votes);
+    const femalesWithStatsRaw = scoreRoom(activeMetadata, allFemaleCandidates, votes);
     const femalesWithStats = femalesWithStatsRaw.map((c) => ({
       ...c,
       id: c._id,
     }));
 
-    // Sort by combinedScore descending and take top N from each gender
+    // Final order (scoreRoom applies the room's scoring rule) and take top N from each gender
     const topMales = malesWithStats
-      .sort((a, b) => b.combinedScore - a.combinedScore)
+      .sort((a, b) => a.rank - b.rank)
       .slice(0, activeMetadata.leaderBoardCandidates);
 
     const topFemales = femalesWithStats
-      .sort((a, b) => b.combinedScore - a.combinedScore)
+      .sort((a, b) => a.rank - b.rank)
       .slice(0, activeMetadata.leaderBoardCandidates);
 
     // Combine and sort by combinedScore descending
     return [...topMales, ...topFemales].sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
   },
 });
@@ -193,6 +216,10 @@ export const getWithStatsForLeaderboard = query({
 export const getWithStatsByRoomId = query({
   args: { roomId: v.id("metadata") },
   handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room || !(await canSeeScores(ctx, room))) {
+      return [];
+    }
     const candidates = await ctx.db
       .query("candidates")
       .withIndex("by_roomId", (q) => q.eq("roomId", args.roomId))
@@ -203,15 +230,15 @@ export const getWithStatsByRoomId = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", args.roomId))
       .collect();
 
-    const candidatesWithStatsRaw = calculateCandidateScores(candidates, votes);
+    const candidatesWithStatsRaw = scoreRoom(room, candidates, votes);
     const candidatesWithStats = candidatesWithStatsRaw.map((c) => ({
       ...c,
       id: c._id,
     }));
 
-    // Sort by combinedScore descending
+    // Final order (scoreRoom applies the room's scoring rule)
     return candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
   },
 });
@@ -225,7 +252,8 @@ export const getTopCandidates = query({
       .withIndex("by_active", (q) => q.eq("active", true))
       .first();
 
-    if (!activeMetadata) {
+    // Winners stay hidden until results are published (admins can always see them)
+    if (!activeMetadata || !(await canSeeScores(ctx, activeMetadata))) {
       return { king: null, queen: null, prince: null, princess: null };
     }
 
@@ -239,15 +267,15 @@ export const getTopCandidates = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", activeMetadata._id))
       .collect();
 
-    const candidatesWithStatsRaw = calculateCandidateScores(candidates, votes);
+    const candidatesWithStatsRaw = scoreRoom(activeMetadata, candidates, votes);
     const candidatesWithStats = candidatesWithStatsRaw.map((c) => ({
       ...c,
       id: c._id,
     }));
 
-    // Sort by combinedScore descending
+    // Final order (scoreRoom applies the room's scoring rule)
     const sorted = candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
 
     const males = sorted.filter((c) => c.gender === "male");
@@ -266,6 +294,10 @@ export const getTopCandidates = query({
 export const getTopCandidatesByRoomId = query({
   args: { roomId: v.id("metadata") },
   handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room || !(await canSeeScores(ctx, room))) {
+      return { king: null, queen: null, prince: null, princess: null };
+    }
     const candidates = await ctx.db
       .query("candidates")
       .withIndex("by_roomId", (q) => q.eq("roomId", args.roomId))
@@ -276,14 +308,14 @@ export const getTopCandidatesByRoomId = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", args.roomId))
       .collect();
 
-    const candidatesWithStatsRaw = calculateCandidateScores(candidates, votes);
+    const candidatesWithStatsRaw = scoreRoom(room, candidates, votes);
     const candidatesWithStats = candidatesWithStatsRaw.map((c) => ({
       ...c,
       id: c._id,
     }));
 
     const sorted = candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
 
     const males = sorted.filter((c) => c.gender === "male");
@@ -307,7 +339,7 @@ export const getForSecondRound = query({
       .withIndex("by_active", (q) => q.eq("active", true))
       .first();
 
-    if (!activeMetadata) {
+    if (!activeMetadata || !(await canSeeScores(ctx, activeMetadata))) {
       return { topMales: [], topFemales: [], eligibleCandidates: [] };
     }
 
@@ -323,14 +355,14 @@ export const getForSecondRound = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", activeMetadata._id))
       .collect();
 
-    const candidatesWithStatsRaw = calculateCandidateScores(candidates, votes);
+    const candidatesWithStatsRaw = scoreRoom(activeMetadata, candidates, votes);
     const candidatesWithStats = candidatesWithStatsRaw.map((c) => ({
       ...c,
       id: c._id,
     }));
 
     const sorted = candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
 
     const males = sorted.filter((c) => c.gender === "male");
@@ -348,61 +380,44 @@ export const getForSecondRound = query({
   },
 });
 
-// Get candidates for judge voting
+// Get candidates for judge voting.
+// Only for a judge code of this event, while judging is near or open (Second
+// preview, Second vote), or for an admin. The finalists come in id order with
+// no scores, so the list doesn't leak the standings.
 export const getForJudge = query({
-  args: {},
-  handler: async (ctx) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { code: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const empty = { topMales: [], topFemales: [], eligibleCandidates: [] };
+    const activeMetadata = await getActiveRoom(ctx);
+    if (!activeMetadata) return empty;
 
-    if (!activeMetadata) {
-      return { topMales: [], topFemales: [], eligibleCandidates: [] };
+    if (!(await getAdminUserId(ctx))) {
+      const round = normalizeRound(activeMetadata.round);
+      const open = round === "secondPreview" || isJudging(round);
+      // A used code still gets the list, so the page doesn't change under a
+      // judge who has just submitted
+      if (!open || !args.code || !(await findJudgeKey(ctx, activeMetadata._id, args.code))) {
+        return empty;
+      }
     }
 
-    const { maleForSecondRound, femaleForSecondRound } = activeMetadata;
-
-    const candidates = await ctx.db
-      .query("candidates")
-      .withIndex("by_roomId", (q) => q.eq("roomId", activeMetadata._id))
-      .collect();
-
-    const votes = await ctx.db
-      .query("votes")
-      .withIndex("by_roomId", (q) => q.eq("roomId", activeMetadata._id))
-      .collect();
-
-    const candidatesWithStatsRaw = calculateCandidateScores(candidates, votes);
-    const candidatesWithStats = candidatesWithStatsRaw.map((candidate) => {
-      return {
-        id: candidate._id,
-        name: candidate.name,
-        intro: candidate.intro,
-        gender: candidate.gender,
-        major: candidate.major,
-        profileImage: candidate.profileImage,
-        carouselImages: candidate.carouselImages,
-        height: candidate.height,
-        age: candidate.age,
-        weight: candidate.weight,
-        hobbies: candidate.hobbies,
-        totalVotes: candidate.totalVotes,
-        totalRating: candidate.totalRating,
-        combinedScore: candidate.combinedScore,
-      };
+    const shortlist = await getJudgeShortlist(ctx, activeMetadata);
+    const toPublic = (candidate: (typeof shortlist.topMales)[number]) => ({
+      id: candidate._id,
+      name: candidate.name,
+      intro: candidate.intro,
+      gender: candidate.gender,
+      major: candidate.major,
+      profileImage: candidate.profileImage,
+      carouselImages: candidate.carouselImages,
+      height: candidate.height,
+      age: candidate.age,
+      weight: candidate.weight,
+      hobbies: candidate.hobbies,
     });
 
-    const sorted = candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
-    );
-
-    const males = sorted.filter((c) => c.gender === "male");
-    const females = sorted.filter((c) => c.gender === "female");
-
-    const topMales = males.slice(0, maleForSecondRound);
-    const topFemales = females.slice(0, femaleForSecondRound);
-
+    const topMales = byId(shortlist.topMales).map(toPublic);
+    const topFemales = byId(shortlist.topFemales).map(toPublic);
     const eligibleCandidates = [
       ...topMales.map((c) => c.id),
       ...topFemales.map((c) => c.id),
@@ -450,6 +465,7 @@ export const create = mutation({
     hobbies: v.array(v.string()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
@@ -460,7 +476,8 @@ export const create = mutation({
     }
 
     // Generate a unique slug
-    const baseSlug = generateSlug(args.name);
+    // Names written only in Myanmar script produce an empty slug, so fall back to "candidate"
+    const baseSlug = generateSlug(args.name) || "candidate";
     let slug = baseSlug;
     let counter = 1;
 
@@ -511,11 +528,16 @@ export const update = mutation({
     hobbies: v.array(v.string()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const { id, ...data } = args;
 
     const existing = await ctx.db.get(id);
     if (!existing) {
       throw new Error("Candidate not found");
+    }
+    // Once a judge has rated, the finalists per category are fixed
+    if (data.gender !== existing.gender && (await judgingStarted(ctx, existing.roomId))) {
+      throw new Error("Judges have already rated with their codes, so a candidate's category (male or female) can't change.");
     }
 
     await ctx.db.patch(id, {
@@ -539,6 +561,7 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("candidates") },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     // Also delete associated votes
     const votes = await ctx.db
       .query("votes")
@@ -561,6 +584,7 @@ export const removeImage = mutation({
     imageUrl: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const candidate = await ctx.db.get(args.candidateId);
     if (!candidate) {
       throw new Error("Candidate not found");
@@ -582,5 +606,40 @@ export const removeImage = mutation({
     }
 
     return { success: true };
+  },
+});
+
+// Public list of finalists (ids only, no vote counts) for the active room.
+// Public from Second preview (finalists announced); empty before that so the
+// running order isn't revealed early.
+export const getFinalistIds = query({
+  args: {},
+  handler: async (ctx) => {
+    const room = await getActiveRoom(ctx);
+    if (!room || !finalistsAnnounced(room.round)) {
+      return [];
+    }
+    const { topMales, topFemales } = await getJudgeShortlist(ctx, room);
+    return byId([...topMales, ...topFemales]).map((c) => c._id);
+  },
+});
+
+// Admin only: ties the organisers should know about in the live event, at the
+// finalist cut-off and at the winner places. The order itself is unchanged.
+export const getTies = query({
+  args: {},
+  handler: async (ctx) => {
+    if (!(await getAdminUserId(ctx))) return [];
+    const room = await getActiveRoom(ctx);
+    if (!room) return [];
+    const candidates = await ctx.db
+      .query("candidates")
+      .withIndex("by_roomId", (q) => q.eq("roomId", room._id))
+      .collect();
+    const votes = await ctx.db
+      .query("votes")
+      .withIndex("by_roomId", (q) => q.eq("roomId", room._id))
+      .collect();
+    return findTies(room, candidates, votes);
   },
 });

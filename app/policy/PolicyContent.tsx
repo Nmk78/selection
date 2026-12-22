@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ChevronRight, ChevronLeft, Users, UserCheck, Award, Calculator, EqualApproximately, Crown, Sparkles, ScrollText } from 'lucide-react'
+import { jsonLd as toJsonLd } from "@/lib/jsonLd";
 
 const policySteps = [
   {
@@ -66,7 +67,7 @@ export default function VotingPolicy() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLd) }}
       />
       <div className="max-w-5xl mx-auto p-4 md:p-6 py-8">
         <motion.div

@@ -1,160 +1,122 @@
 "use client";
 
+import { useMemo } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { Crown, Users } from "lucide-react";
 import { useQuery } from "convex/react";
+import { useTranslations } from "next-intl";
 import { api } from "@/convex/_generated/api";
+import { useRouter } from "@/i18n/routing";
 import CandidateCard from "./CandidateCard";
-import FilterDropdown from "./FilterDropDown";
-import { CandidateGridSkeleton } from "./ui/skeleton";
-import { motion } from "framer-motion";
-import { useMemo, useState, useEffect } from "react";
+import EmptyState from "./site/EmptyState";
+import { cn } from "@/lib/utils";
 
-export interface Candidate {
-  id: string;
-  name: string;
-  intro: string;
-  gender: "male" | "female";
-  major: string;
-  profileImage: string;
-  carouselImages: string[];
-  height: number;
-  age: number;
-  weight: number;
-  hobbies: string[];
+type Filter = "all" | "male" | "female";
+
+// Small stable hash so "All" mixes the genders in the same order every visit
+function hash(s: string) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
 }
 
-interface Props {
-  filter?: string;
-}
+// The production gallery: the filter pill on the right, then the cards rising in
+// one after another (again whenever the filter changes).
+export default function CandidateGallery({ filter = "all" }: { filter?: string }) {
+  const tHome = useTranslations("home");
+  const router = useRouter();
+  const reduce = useReducedMotion();
+  const all = useQuery(api.candidates.getAll);
+  const finalistIds = useQuery(api.candidates.getFinalistIds);
+  const mixes = useQuery(api.cheers.roomBreakdown);
+  const active: Filter = filter === "male" || filter === "female" ? filter : "all";
 
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.05,
-    },
-  },
-};
+  const ordered = useMemo(() => [...(all ?? [])].sort((a, b) => hash(a._id) - hash(b._id)), [all]);
+  const shown = active === "all" ? ordered : ordered.filter((c) => c.gender === active);
+  // A badge on every card says nothing, so only mark finalists when some didn't make it
+  const showFinalists = !!finalistIds && finalistIds.length > 0 && finalistIds.length < ordered.length;
+  const count = (f: Filter) => (f === "all" ? ordered.length : ordered.filter((c) => c.gender === f).length);
 
-const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.3,
-      ease: "easeOut",
-    },
-  },
-};
-
-export default function CandidateSelection({ filter = "mix" }: Props) {
-  const allCandidates = useQuery(api.candidates.getAll);
-  const [cachedCandidates, setCachedCandidates] = useState<typeof allCandidates>(undefined);
-  const [isInitialLoad, setIsInitialLoad] = useState(true);
-
-  // Update cache when we have new data
-  useEffect(() => {
-    if (allCandidates !== undefined) {
-      setCachedCandidates(allCandidates);
-      setIsInitialLoad(false);
-    }
-  }, [allCandidates]);
-
-  // Use cached data if available, otherwise use current data
-  const displayCandidates = allCandidates ?? cachedCandidates;
-
-  // Memoize filtered and sorted candidates
-  const candidates = useMemo(() => {
-    if (!displayCandidates) return [];
-
-    const males = displayCandidates.filter(
-      (candidate) => candidate.gender === "male"
-    );
-    const females = displayCandidates.filter(
-      (candidate) => candidate.gender === "female"
-    );
-
-    if (filter === "male-first") {
-      return [...males, ...females];
-    } else if (filter === "female-first") {
-      return [...females, ...males];
-    } else {
-      // Mix - create a deterministic shuffle based on candidate IDs
-      return [...displayCandidates].sort((a, b) => {
-        const aHash = a._id.charCodeAt(0) + a._id.charCodeAt(1);
-        const bHash = b._id.charCodeAt(0) + b._id.charCodeAt(1);
-        return aHash - bHash;
-      });
-    }
-  }, [displayCandidates, filter]);
-
-  // Only show loading skeleton on initial load
-  if (isInitialLoad && allCandidates === undefined) {
-    return (
-      <div className="min-h-screen bg-background p-4 sm:p-6 md:p-8">
-        <div className="flex justify-end mb-6">
-          <div className="w-32 h-10 bg-gray-200 rounded-md animate-pulse" />
-        </div>
-        <CandidateGridSkeleton count={8} />
-      </div>
-    );
-  }
-
-  if (!displayCandidates || displayCandidates.length === 0) {
-    return (
-      <div className="min-h-screen bg-background p-4 sm:p-6 md:p-8">
-        <div className="flex flex-col items-center justify-center h-[50vh] text-muted-foreground">
-          <p className="text-lg">No candidates found.</p>
-          <p className="text-sm mt-2">Please check back later.</p>
-        </div>
-      </div>
-    );
-  }
+  const options: { key: Filter; label: string }[] = [
+    { key: "all", label: tHome("filterAll") },
+    { key: "male", label: tHome("filterMale") },
+    { key: "female", label: tHome("filterFemale") },
+  ];
 
   return (
-    <div className="min-h-screen bg-background p-4 sm:p-6 md:p-8">
+    <section className="px-4 pb-16 pt-6 sm:px-6 md:px-8">
+      <div className="mb-8 flex justify-end">
+        <label
+          className={cn(
+            "relative inline-flex h-11 items-center gap-2 rounded-xl border bg-gradient-to-r pl-4 pr-3 shadow-sm",
+            active === "female"
+              ? "border-candidate-female-200/70 from-candidate-female-50 to-candidate-male-50/60"
+              : "border-candidate-male-200/70 from-candidate-male-50 to-candidate-female-50/60"
+          )}
+        >
+          {active === "all" ? (
+            <Users className="h-4 w-4 text-candidate-male-600" aria-hidden />
+          ) : (
+            <Crown className={cn("h-4 w-4", active === "male" ? "text-candidate-male-600" : "text-candidate-female-500")} aria-hidden />
+          )}
+          <span className="sr-only">Filter</span>
+          <select
+            value={active}
+            onChange={(e) => {
+              const v = e.target.value as Filter;
+              router.push(v === "all" ? "/" : `/?filter=${v}`, { scroll: false });
+            }}
+            className="cursor-pointer appearance-none bg-transparent py-1 pr-7 text-sm font-semibold text-candidate-male-700 outline-none"
+            style={{
+              backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%232563eb' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E")`,
+              backgroundRepeat: "no-repeat",
+              backgroundPosition: "right 0 center",
+              backgroundSize: "1.25em 1.25em",
+            }}
+          >
+            {options.map((o) => (
+              <option key={o.key} value={o.key}>
+                {o.label}
+                {all ? ` (${count(o.key)})` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
-      {/* Filter Dropdown */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1, duration: 0.3 }}
-        className="flex justify-end mb-8"
-      >
-        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-to-r from-candidate-male-50/50 to-candidate-female-50/50 border border-candidate-male-200/50 shadow-sm">
-          <FilterDropdown defaultValue={filter} />
+      {all === undefined ? (
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8 lg:grid-cols-3 xl:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="aspect-[3/4] animate-pulse rounded-xl bg-gradient-to-br from-candidate-male-50 to-candidate-female-50" />
+          ))}
         </div>
-      </motion.div>
-
-      {/* Render candidates with staggered animation */}
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 sm:gap-8"
-      >
-        {candidates.map((candidate) => (
-          <motion.div key={candidate._id} variants={itemVariants}>
-            <CandidateCard
-              candidate={{
-                id: candidate._id,
-                name: candidate.name,
-                slug: candidate.slug,
-                intro: candidate.intro,
-                gender: candidate.gender,
-                major: candidate.major,
-                profileImage: candidate.profileImage,
-                carouselImages: candidate.carouselImages,
-                height: candidate.height,
-                age: candidate.age,
-                weight: candidate.weight,
-                hobbies: candidate.hobbies,
+      ) : shown.length === 0 ? (
+        <EmptyState title={tHome("noCandidates")} description={tHome("noCandidatesDesc")} />
+      ) : (
+        <motion.div
+          key={active}
+          initial="hidden"
+          animate="shown"
+          variants={{ shown: { transition: { staggerChildren: reduce ? 0 : 0.06 } } }}
+          className="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8 lg:grid-cols-3 xl:grid-cols-4"
+        >
+          {shown.map((c) => (
+            <motion.div
+              key={c._id}
+              variants={{
+                hidden: reduce ? { opacity: 0 } : { opacity: 0, y: 24 },
+                shown: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" } },
               }}
-            />
-          </motion.div>
-        ))}
-      </motion.div>
-    </div>
+            >
+              <CandidateCard
+                candidate={c}
+                isFinalist={showFinalists && (finalistIds?.includes(c._id) ?? false)}
+                mix={mixes?.[c._id]}
+              />
+            </motion.div>
+          ))}
+        </motion.div>
+      )}
+    </section>
   );
 }

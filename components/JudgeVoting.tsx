@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
+import { useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -14,16 +16,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import Image from "next/image";
-import { motion } from "framer-motion";
-import { Star, StarHalf, GraduationCap, Ruler, Scale, Calendar, Heart, Sparkles, Loader2, Gavel, Home } from "lucide-react";
-import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "./ui/carousel";
-import Autoplay from "embla-carousel-autoplay";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
 import { toast } from "@/hooks/use-toast";
-import { Badge } from "./ui/badge";
+import Container from "./site/Container";
+import Photo from "./site/Photo";
+import GenderMark from "./site/GenderMark";
+import { plainText } from "@/lib/text";
+import { cn } from "@/lib/utils";
+import { track } from "@/lib/analytics";
 
 interface Candidate {
   id: string;
@@ -42,568 +41,501 @@ interface Candidate {
 interface JudgeVotingFormProps {
   candidates: Candidate[];
   initialJudgeCode?: string;
+  roomId: string;
 }
 
-function CandidateCardWithCarousel({ 
-  candidate, 
-  index, 
-  ratings, 
-  handleRatingChange 
-}: { 
-  candidate: Candidate; 
-  index: number;
-  ratings: { [key: string]: { dressing: number; performance: number; QA: number } };
-  handleRatingChange: (id: string, category: "dressing" | "performance" | "QA", value: number) => void;
-}) {
-  const plugin = useRef(Autoplay({ delay: 2500, stopOnInteraction: false }));
-  const isMale = candidate.gender === "male";
-  const totalRating = (
-    (ratings[candidate.id]?.dressing ?? 0) +
-    (ratings[candidate.id]?.performance ?? 0) +
-    (ratings[candidate.id]?.QA ?? 0)
-  ).toFixed(1);
+type Category = "dressing" | "performance" | "QA";
+type Rating = Record<Category, number>;
+type Ratings = Record<string, Rating>;
 
-  function StarRating({
-    rating,
-    category,
-    isMale,
-  }: {
-    rating: number;
-    category: string;
-    isMale: boolean;
-  }) {
-    const fullStars = Math.floor(rating / 2);
-    const hasHalfStar = rating % 2 >= 1;
-    const displayRating = rating.toFixed(1);
+const CATEGORIES: { key: Category; label: "dressing" | "performance" | "qa" }[] = [
+  { key: "dressing", label: "dressing" },
+  { key: "performance", label: "performance" },
+  { key: "QA", label: "qa" },
+];
+const EMPTY: Rating = { dressing: 0, performance: 0, QA: 0 };
 
-    return (
-      <div className="w-full flex items-center justify-between">
-        <span className={`font-semibold text-sm ${
-          isMale ? "text-candidate-male-700" : "text-candidate-female-700"
-        }`}>
-          {category}:
-        </span>
-        <div className="flex items-center gap-2">
-          <div className="flex">
-            {[...Array(5)].map((_, index) => {
-              if (index < fullStars) {
-                return (
-                  <Star
-                    key={index}
-                    className={`w-4 h-4 ${
-                      isMale 
-                        ? "text-candidate-male-500 fill-candidate-male-500" 
-                        : "text-candidate-female-500 fill-candidate-female-500"
-                    }`}
-                  />
-                );
-              } else if (index === fullStars && hasHalfStar) {
-                return (
-                  <StarHalf
-                    key={index}
-                    className={`w-4 h-4 ${
-                      isMale 
-                        ? "text-candidate-male-500 fill-candidate-male-500" 
-                        : "text-candidate-female-500 fill-candidate-female-500"
-                    }`}
-                  />
-                );
-              } else {
-                return <Star key={index} className="w-4 h-4 text-gray-300" />;
-              }
-            })}
-          </div>
-          <span className={`text-sm font-bold min-w-[3rem] text-right ${
-            isMale ? "text-candidate-male-600" : "text-candidate-female-600"
-          }`}>
-            {displayRating}/10
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <motion.div
-      key={candidate.id}
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, delay: index * 0.1 }}
-      className="w-full"
-    >
-      <Card className={`w-full rounded-2xl shadow-xl border-2 pb-3 md:pb-6 overflow-hidden ${
-        isMale 
-          ? "bg-gradient-to-br from-candidate-male-50/50 to-white border-candidate-male-200/50" 
-          : "bg-gradient-to-br from-candidate-female-50/50 to-white border-candidate-female-200/50"
-      }`}>
-        <CardContent className="flex flex-col md:flex-row gap-6 p-4 md:p-6">
-          {/* Carousel Section */}
-          <div className="w-full md:w-1/2 flex-shrink-0">
-            <Carousel
-              plugins={[plugin.current]}
-              className="w-full rounded-xl overflow-hidden"
-            >
-              <CarouselContent>
-                {candidate.carouselImages.map((image, idx) => (
-                  <CarouselItem key={idx} className="basis-full">
-                    <div className="aspect-[3/4] w-full relative rounded-xl overflow-hidden shadow-lg">
-                      <Image
-                        src={image}
-                        alt={`${candidate.name}'s image ${idx + 1}`}
-                        fill
-                        className="object-cover transition-transform duration-300 hover:scale-105"
-                      />
-                    </div>
-                  </CarouselItem>
-                ))}
-              </CarouselContent>
-              <CarouselPrevious className="hidden md:flex" />
-              <CarouselNext className="hidden md:flex" />
-            </Carousel>
-          </div>
-
-          {/* Candidate Details Section */}
-          <div className="w-full md:w-1/2 space-y-5 flex flex-col">
-            {/* Total Rating */}
-            <div className={`flex items-center justify-between gap-2 bg-white/20 backdrop-blur-sm px-3 py-1.5 rounded-full ${
-              isMale ? "bg-candidate-male-50/50" : "bg-candidate-female-50/50"
-            }`}>
-              <span className={`text-xl md:text-2xl font-bold ${
-                isMale ? "text-candidate-male-700" : "text-candidate-female-700"
-              }`}>{candidate.name}</span>
-              <span className={`font-bold text-sm md:text-base ${
-                isMale ? "text-candidate-male-700" : "text-candidate-female-700"
-              }`}>
-                Total: {totalRating}/30
-              </span>
-            </div>
-            {/* Intro */}
-            <div className="space-y-2">
-              <p className="text-sm md:text-base text-gray-700 leading-relaxed">
-                {candidate.intro}
-              </p>
-            </div>
-
-            {/* Stats Grid */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className={`flex items-center gap-2 p-3 rounded-xl ${
-                isMale ? "bg-candidate-male-50" : "bg-candidate-female-50"
-              }`}>
-                <Calendar className={`w-4 h-4 ${isMale ? "text-candidate-male-600" : "text-candidate-female-600"}`} />
-                <div>
-                  <p className="text-xs text-gray-600">Age</p>
-                  <p className={`font-bold ${isMale ? "text-candidate-male-700" : "text-candidate-female-700"}`}>
-                    {candidate.age}
-                  </p>
-                </div>
-              </div>
-              <div className={`flex items-center gap-2 p-3 rounded-xl ${
-                isMale ? "bg-candidate-male-50" : "bg-candidate-female-50"
-              }`}>
-                <GraduationCap className={`w-4 h-4 ${isMale ? "text-candidate-male-600" : "text-candidate-female-600"}`} />
-                <div className="min-w-0">
-                  <p className="text-xs text-gray-600">Major</p>
-                  <p className={`font-bold truncate ${isMale ? "text-candidate-male-700" : "text-candidate-female-700"}`}>
-                    {candidate.major}
-                  </p>
-                </div>
-              </div>
-              <div className={`flex items-center gap-2 p-3 rounded-xl ${
-                isMale ? "bg-candidate-male-50" : "bg-candidate-female-50"
-              }`}>
-                <Ruler className={`w-4 h-4 ${isMale ? "text-candidate-male-600" : "text-candidate-female-600"}`} />
-                <div>
-                  <p className="text-xs text-gray-600">Height</p>
-                  <p className={`font-bold ${isMale ? "text-candidate-male-700" : "text-candidate-female-700"}`}>
-                    {candidate.height} cm
-                  </p>
-                </div>
-              </div>
-              <div className={`flex items-center gap-2 p-3 rounded-xl ${
-                isMale ? "bg-candidate-male-50" : "bg-candidate-female-50"
-              }`}>
-                <Scale className={`w-4 h-4 ${isMale ? "text-candidate-male-600" : "text-candidate-female-600"}`} />
-                <div>
-                  <p className="text-xs text-gray-600">Weight</p>
-                  <p className={`font-bold ${isMale ? "text-candidate-male-700" : "text-candidate-female-700"}`}>
-                    {candidate.weight} kg
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Hobbies */}
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <Heart className={`w-4 h-4 ${isMale ? "text-candidate-male-600" : "text-candidate-female-600"}`} />
-                <strong className={`text-sm ${isMale ? "text-candidate-male-700" : "text-candidate-female-700"}`}>
-                  Hobbies:
-                </strong>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {candidate.hobbies.map((hobby, idx) => (
-                  <Badge
-                    key={idx}
-                    className={`text-xs ${
-                      isMale
-                        ? "bg-candidate-male-100 text-candidate-male-700 border-candidate-male-200"
-                        : "bg-candidate-female-100 text-candidate-female-700 border-candidate-female-200"
-                    }`}
-                  >
-                    {hobby}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-
-            {/* Rating Inputs */}
-            <div className="space-y-4 pt-2 border-t border-gray-200">
-              <h4 className={`font-bold text-sm mb-3 ${
-                isMale ? "text-candidate-male-700" : "text-candidate-female-700"
-              }`}>
-                Ratings (1-10 scale)
-              </h4>
-              {["dressing", "performance", "QA"].map((category) => {
-                const categoryKey = category as "dressing" | "performance" | "QA";
-                const currentRating = ratings[candidate.id]?.[categoryKey] ?? 0;
-                const categoryLabel = category === "QA"
-                  ? "Q&A"
-                  : category.charAt(0).toUpperCase() + category.slice(1);
-                
-                return (
-                  <div key={category} className="space-y-2">
-                    <StarRating
-                      rating={currentRating}
-                      category={categoryLabel}
-                      isMale={isMale}
-                    />
-                    <div className="flex items-center gap-3">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={10}
-                        step={0.1}
-                        value={currentRating || ""}
-                        onChange={(e) => {
-                          const value = parseFloat(e.target.value);
-                          if (!isNaN(value) && value >= 1 && value <= 10) {
-                            handleRatingChange(candidate.id, categoryKey, value);
-                          } else if (e.target.value === "" || value === 0) {
-                            handleRatingChange(candidate.id, categoryKey, 0);
-                          }
-                        }}
-                        onBlur={(e) => {
-                          const value = parseFloat(e.target.value);
-                          if (isNaN(value) || value < 1) {
-                            handleRatingChange(candidate.id, categoryKey, 1);
-                          } else if (value > 10) {
-                            handleRatingChange(candidate.id, categoryKey, 10);
-                          }
-                        }}
-                        placeholder="1-10"
-                        className='hidden'
-                      />
-                      <div className="flex gap-1">
-                        {[1,2,3,4,5,6,7,8,9,10].map((quickValue) => (
-                          <Button
-                            key={quickValue}
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleRatingChange(candidate.id, categoryKey, quickValue)}
-                            className={`h-8 px-2 text-xs ${
-                              currentRating >= quickValue
-                                ? isMale
-                                  ? "bg-candidate-male-100 border-candidate-male-500 text-candidate-male-700"
-                                  : "bg-candidate-female-100 border-candidate-female-500 text-candidate-female-700"
-                                : ""
-                            }`}
-                          >
-                            {quickValue}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </motion.div>
+// md breakpoint. The judge screen has one photo layout for phones and one for
+// larger screens; only the one on screen may load eagerly, so a phone doesn't
+// also fetch the hidden desktop photo (and the other way round).
+const DESKTOP = "(min-width: 768px)";
+function useIsDesktop() {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mq = window.matchMedia(DESKTOP);
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(DESKTOP).matches,
+    () => false
   );
 }
 
-export default function JudgeVoting({ candidates, initialJudgeCode }: JudgeVotingFormProps) {
-  const searchParams = useSearchParams();
+const ratedCount = (r?: Rating) => (r ? CATEGORIES.filter((c) => r[c.key] > 0).length : 0);
+const totalOf = (r?: Rating) => (r ? r.dressing + r.performance + r.QA : 0);
+
+// Small stable hash, so each judge sees the finalists in their own fixed order
+// (no favouring whoever is listed first) and the order never changes mid-judging.
+function hash(s: string) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+// ---------------------------------------------------------------------------
+// One candidate on its own screen
+
+function RatingRow({
+  label,
+  value,
+  onChange,
+  id,
+}: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  id: string;
+}) {
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline justify-between">
+        <span id={id} className="text-[15px] font-medium text-gray-900">{label}</span>
+        <span className="text-sm tabular-nums text-gray-500">
+          <span className={cn("text-base", value > 0 ? "font-semibold text-gray-900" : "text-gray-300")}>
+            {value > 0 ? value : "–"}
+          </span>
+          /10
+        </span>
+      </div>
+      <div role="radiogroup" aria-labelledby={id} className="grid grid-cols-10 gap-1">
+        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+          <button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={value === n}
+            onClick={() => onChange(n)}
+            className={cn(
+              "h-12 min-w-0 rounded-md border text-[15px] tabular-nums transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-1 motion-reduce:active:scale-100",
+              value === n
+                ? "border-gray-900 bg-gray-900 font-semibold text-white"
+                : value > n
+                  ? "border-gray-200 bg-gray-100 text-gray-900"
+                  : "border-gray-200 bg-white text-gray-500 hover:border-gray-400 hover:text-gray-900"
+            )}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CandidateStep({
+  candidate,
+  rating,
+  onRate,
+}: {
+  candidate: Candidate;
+  rating: Rating;
+  onRate: (category: Category, value: number) => void;
+}) {
+  const t = useTranslations("judge");
+  const tc = useTranslations("common");
+  const tCandidate = useTranslations("candidate");
+  const [current, setCurrent] = useState(0);
+  const [open, setOpen] = useState(false);
+  const desktop = useIsDesktop();
+  const photos = [
+    candidate.profileImage,
+    ...candidate.carouselImages.filter((u) => u && u !== candidate.profileImage),
+  ].filter(Boolean);
+  const about = plainText(candidate.intro).trim();
+  const hobbies = candidate.hobbies.map(plainText).filter(Boolean).join(", ");
+
+  return (
+    <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-10">
+      {/* Phones: swipe through the photos, the next one peeking in */}
+      <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:hidden">
+        {photos.map((src, i) => (
+          <Photo
+            key={src + i}
+            src={src}
+            name={candidate.name}
+            priority={i === 0 && !desktop}
+            sizes="180px"
+            // Small enough that the first rating row is on the first screen
+            className="h-56 w-[11.2rem] shrink-0 snap-start rounded-lg"
+          />
+        ))}
+      </div>
+
+      {/* Larger screens: main photo and thumbnails, as on the candidate page */}
+      <div className="hidden md:sticky md:top-40 md:block md:self-start">
+        <Photo src={photos[current]} name={candidate.name} priority={desktop} sizes="(max-width: 1152px) 40vw, 440px" className="aspect-[4/5] rounded-lg" />
+        {photos.length > 1 && (
+          <div className="-m-1 mt-1 flex gap-2 overflow-x-auto p-1">
+            {photos.map((src, i) => (
+              <button
+                key={src + i}
+                type="button"
+                onClick={() => setCurrent(i)}
+                aria-label={`${tCandidate("gallery")} ${i + 1}`}
+                aria-pressed={i === current}
+                className={cn(
+                  "shrink-0 rounded-md transition-opacity",
+                  i === current ? "opacity-100 ring-1 ring-gray-900 ring-offset-2" : "opacity-60 hover:opacity-100"
+                )}
+              >
+                <Photo src={src} name={candidate.name} compact sizes="48px" fetchPriority="low" className="h-16 w-12 rounded-md" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-[13px] text-gray-500">
+          <GenderMark gender={candidate.gender} />
+          {candidate.gender === "male" ? tc("kingPrince") : tc("queenPrincess")}
+        </p>
+        <h2 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-gray-900 md:text-[28px]">
+          {candidate.name}
+        </h2>
+        <p className="mt-1 text-sm text-gray-500">
+          {[candidate.major, `${candidate.age} ${tc("yrs")}`, `${candidate.height} ${tc("cm")}`, `${candidate.weight} ${tc("lb")}`]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+
+        {(about || hobbies) && (
+          <div className="mt-3">
+            <p className={cn("whitespace-pre-line text-sm leading-relaxed text-gray-700", !open && "line-clamp-2")}>
+              {about}
+              {open && hobbies && (
+                <>
+                  {about && "\n\n"}
+                  <span className="text-gray-500">{tCandidate("hobbies")}: </span>
+                  {hobbies}
+                </>
+              )}
+            </p>
+            {!open && (about.length > 90 || hobbies) && (
+              <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="mt-1 h-8 text-sm font-medium text-gray-900 underline underline-offset-4"
+              >
+                {t("readMore")}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="mt-6 space-y-6 border-t border-gray-200 pt-6">
+          {CATEGORIES.map(({ key, label }) => (
+            <RatingRow
+              key={key}
+              id={`rate-${candidate.id}-${key}`}
+              label={t(label)}
+              value={rating[key]}
+              onChange={(v) => onRate(key, v)}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The whole flow: one finalist per screen, then a review screen, then submit
+
+export default function JudgeVoting({ candidates, initialJudgeCode, roomId }: JudgeVotingFormProps) {
   const router = useRouter();
-  const [judgeCode, setJudgeCode] = useState<string | null>(initialJudgeCode || null);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [showSuccessDialog, setShowSuccessDialog] = useState<boolean>(false);
-  
-  // Storage key for persisting ratings
-  const storageKey = `judge_ratings_${candidates.map(c => c.id).sort().join('_')}`;
-  
-  // Initialize ratings from localStorage or default
-  const getInitialRatings = () => {
-    if (typeof window === "undefined") {
-      return Object.fromEntries(
-        candidates.map((c) => [c.id, { dressing: 0, performance: 0, QA: 0 }])
-      );
-    }
-    
+  const t = useTranslations("judge");
+  const judgeCode = (initialJudgeCode || "").trim();
+  const [loading, setLoading] = useState(false);
+  const [showSuccessDialog, setShowSuccessDialog] = useState(false);
+
+  // Ratings are kept on this device per event and judge code until submitted,
+  // so a reload or a dropped connection never loses them.
+  const storageKey = `judge_ratings_${roomId}_${judgeCode.toLowerCase()}`;
+
+  // Fixed order for this judge (see `hash`)
+  const ordered = useMemo(
+    () => [...candidates].sort((a, b) => hash(judgeCode + a.id) - hash(judgeCode + b.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candidates.map((c) => c.id).join(","), judgeCode]
+  );
+
+  const [ratings, setRatings] = useState<Ratings>(() => {
+    const base: Ratings = Object.fromEntries(candidates.map((c) => [c.id, { ...EMPTY }]));
+    if (typeof window === "undefined") return base;
     try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        // Merge saved ratings with current candidates (in case candidates changed)
-        const defaultRatings = Object.fromEntries(
-          candidates.map((c) => [c.id, { dressing: 0, performance: 0, QA: 0 }])
-        );
-        return { ...defaultRatings, ...parsed };
-      }
-    } catch (error) {
-      console.error("Error loading ratings from localStorage:", error);
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "{}") as Ratings;
+      for (const id of Object.keys(base)) if (saved[id]) base[id] = { ...EMPTY, ...saved[id] };
+    } catch {
+      /* ignore broken saved data */
     }
-    
-    return Object.fromEntries(
-      candidates.map((c) => [c.id, { dressing: 0, performance: 0, QA: 0 }])
-    );
-  };
+    return base;
+  });
 
-  const [ratings, setRatings] = useState<{
-    [key: string]: { dressing: number; performance: number; QA: number };
-  }>(getInitialRatings);
+  // Which screen: 0..n-1 is a candidate, n is the review screen
+  const [step, setStep] = useState(() => {
+    if (typeof window === "undefined") return 0;
+    const saved = Number(sessionStorage.getItem(`${storageKey}_step`));
+    return Number.isFinite(saved) ? Math.min(Math.max(saved, 0), candidates.length) : 0;
+  });
+  const isReview = step >= ordered.length;
 
-  const addRatings = useMutation(api.votes.addRatings);
-
-  // Save ratings to localStorage whenever they change
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(ratings));
-      } catch (error) {
-        console.error("Error saving ratings to localStorage:", error);
-      }
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(ratings));
+    } catch {
+      /* storage full or blocked: ratings still live in memory */
     }
   }, [ratings, storageKey]);
 
   useEffect(() => {
-    if (initialJudgeCode) {
-      setJudgeCode(initialJudgeCode);
-    } else {
-      const secretFromQuery = searchParams.get("j") || searchParams.get("secret");
-      if (secretFromQuery) {
-        setJudgeCode(secretFromQuery);
-      }
-    }
-  }, [searchParams, initialJudgeCode]);
-
-  const handleRatingChange = (
-    id: string,
-    category: "dressing" | "performance" | "QA",
-    value: number
-  ) => {
-    setRatings((prevRatings) => ({
-      ...prevRatings,
-      [id]: {
-        ...prevRatings[id],
-        [category]: value,
-      },
-    }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    if (!judgeCode) {
-      setLoading(false);
-      toast({
-        title: "Error",
-        description: "Please enter your judge code!",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // Count all categories across all candidates that have a rating of 0
-    const unRatedCategoriesCount = Object.values(ratings).reduce((acc, candidateRatings) => {
-      return acc + Object.values(candidateRatings).filter((rating) => rating === 0).length;
-    }, 0);
-    console.log("🚀 ~ handleSubmit ~ unRatedCategoriesCount:", unRatedCategoriesCount)
-
-    if (unRatedCategoriesCount > 5) {
-      setLoading(false);
-      toast({
-        title: "Error",
-        description: "Please rate all categories for all candidates!",
-        variant: "destructive",
-      });
-      
-      return;
-    }
-
-    const ratingsArray = Object.entries(ratings).map(([candidateId, value]) => ({
-      candidateId: candidateId as Id<"candidates">,
-      rating: Math.round(value.dressing + value.performance + value.QA),
-    }));
-
     try {
-      const res = await addRatings({
-        ratings: ratingsArray,
-        secretKey: judgeCode,
-      });
+      sessionStorage.setItem(`${storageKey}_step`, String(step));
+    } catch {}
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  }, [step, storageKey]);
 
-      if (res.success) {
-        // Clear localStorage on successful submission
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.removeItem(storageKey);
-          } catch (error) {
-            console.error("Error clearing ratings from localStorage:", error);
-          }
-        }
-        setShowSuccessDialog(true);
-      } else {
-        toast({
-          title: "Failed",
-          description: res.message,
-          variant: "destructive",
-        });
-        setLoading(false);
-        // Ratings are preserved in localStorage, so they'll persist after failed submit
-      }
-    } catch (error) {
-      console.error("handleSubmit error:", error);
-      toast({
-        title: "Error",
-        description: "Something went wrong! Please try again.",
-        variant: "destructive",
-      });
-      setLoading(false);
-    }
-  };
-
-  // Update ratings when candidates change, but preserve existing ratings
+  // Keep ratings in step with the list if a candidate is added or removed live
   useEffect(() => {
-    setRatings((prevRatings) => {
-      const newRatings = Object.fromEntries(
-        candidates.map((c) => [
-          c.id,
-          prevRatings[c.id] || { dressing: 0, performance: 0, QA: 0 }
-        ])
-      );
-      return newRatings;
-    });
+    setRatings((prev) => Object.fromEntries(candidates.map((c) => [c.id, prev[c.id] ?? { ...EMPTY }])));
+    setStep((s) => Math.min(s, candidates.length));
   }, [candidates]);
 
-  const shuffledCandidates = useMemo(
-    () => [...candidates].sort(() => Math.random() - 0.5),
-    [candidates]
-  );
+  const rate = (id: string, category: Category, value: number) =>
+    setRatings((prev) => ({ ...prev, [id]: { ...(prev[id] ?? EMPTY), [category]: value } }));
+
+  const doneCount = ordered.filter((c) => ratedCount(ratings[c.id]) === 3).length;
+  const missing = ordered.reduce((n, c) => n + (3 - ratedCount(ratings[c.id])), 0);
+
+  const submit = async () => {
+    if (!judgeCode) return;
+    if (missing > 0) {
+      toast({ title: t("rateAllFirst"), variant: "destructive" });
+      const first = ordered.findIndex((c) => ratedCount(ratings[c.id]) < 3);
+      if (first >= 0) setStep(first);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await addRatings({
+        secretKey: judgeCode,
+        // The three category scores (1-10 each); the server adds them up
+        ratings: ordered.map((c) => {
+          const r = ratings[c.id] ?? EMPTY;
+          return {
+            candidateId: c.id as Id<"candidates">,
+            scores: { dressing: r.dressing, performance: r.performance, qa: r.QA },
+          };
+        }),
+      });
+      if (res.success) track("judge_ratings_submitted", { finalists: ordered.length });
+      else track("judge_submit_failed", { reason: "status" in res && res.status === "busy" ? "busy" : (res.message ?? "unknown") });
+      if ("status" in res && res.status === "busy") {
+        toast({ title: t("busyTitle"), description: t("busyDesc"), variant: "destructive" });
+      } else if (res.success) {
+        try {
+          localStorage.removeItem(storageKey);
+          sessionStorage.removeItem(`${storageKey}_step`);
+        } catch {}
+        setShowSuccessDialog(true);
+      } else {
+        toast({ title: t("error"), description: res.message, variant: "destructive" });
+      }
+    } catch {
+      track("judge_submit_failed", { reason: "network" });
+      toast({ title: t("error"), description: "Something went wrong. Your ratings are still saved — try again.", variant: "destructive" });
+    } finally {
+      setLoading(false);
+    }
+  };
+  const addRatings = useMutation(api.votes.addRatings);
+
+  const current = isReview ? null : ordered[step];
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 md:space-y-8 max-w-6xl mx-auto p-4 md:p-6">
-      {shuffledCandidates.map((candidate, index) => (
-        <CandidateCardWithCarousel
-          key={candidate.id}
-          candidate={candidate}
-          index={index}
-          ratings={ratings}
-          handleRatingChange={handleRatingChange}
-        />
-      ))}
-
-      {/* Judge Code Input */}
-      <Card className="bg-gradient-to-br from-white to-gray-50/50 shadow-xl border-2 border-gray-200/50 rounded-2xl overflow-hidden">
-        <CardHeader className="bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 pb-4">
-          <CardTitle className="flex items-center justify-center gap-3 text-xl md:text-2xl font-bold text-white">
-            <Gavel className="w-5 h-5 md:w-6 md:h-6" />
-            <span>Judge Code</span>
-            <Sparkles className="w-5 h-5 md:w-6 md:h-6 animate-pulse" />
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-6">
-          <Label
-            htmlFor="judgeCode"
-            className="text-base md:text-lg font-semibold text-gray-700 mb-3 block"
+    <>
+      {/* Progress: one segment per finalist, tap to jump */}
+      <div className="sticky top-14 z-30 md:top-16 -mx-4 border-b border-gray-200 bg-white/95 px-4 py-2.5 backdrop-blur supports-[backdrop-filter]:bg-white/85 sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+        <div className="flex items-center justify-between gap-3 text-[13px]">
+          <span className="font-medium text-gray-900">{t("title")}</span>
+          <span className="tabular-nums text-gray-500">{t("progress", { done: doneCount, total: ordered.length })}</span>
+        </div>
+        <div className="mt-1.5 flex gap-1" role="tablist">
+          {ordered.map((c, i) => {
+            const n = ratedCount(ratings[c.id]);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={i === step}
+                aria-label={`${c.name} (${n}/3)`}
+                onClick={() => setStep(i)}
+                className="group flex h-6 flex-1 items-center"
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-full rounded-full transition-all",
+                    n === 3 ? "bg-gray-900" : n > 0 ? "bg-gray-400" : "bg-gray-200",
+                    i === step && "h-2.5 ring-2 ring-gray-900 ring-offset-1"
+                  )}
+                />
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isReview}
+            onClick={() => setStep(ordered.length)}
+            className={cn(
+              "ml-1 h-6 shrink-0 rounded px-1.5 text-xs",
+              isReview ? "bg-gray-900 text-white" : "text-gray-500 hover:text-gray-900"
+            )}
           >
-            Enter Your Judge Code
-          </Label>
-          <Input
-            type="text"
-            id="judgeCode"
-            value={judgeCode ?? ""}
-            onChange={(e) => setJudgeCode(e.target.value)}
-            required
-            className="w-full text-base md:text-lg h-12 border-2 focus:border-candidate-male-400 focus:ring-candidate-male-400 rounded-lg"
-            placeholder="Enter your special judge code"
-          />
-        </CardContent>
-      </Card>
+            {t("review")}
+          </button>
+        </div>
+      </div>
 
-      {/* Submit Button */}
-      <motion.div
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-      >
-        <Button
-          type="submit"
-          disabled={loading}
-          className="w-full bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 hover:from-candidate-male-700 hover:via-candidate-female-600 hover:to-candidate-male-700 text-white text-lg font-bold py-6 rounded-xl transition-all duration-300 shadow-xl"
-        >
-          {loading ? (
+      <div className="pb-32 pt-5 md:pt-8">
+        {current ? (
+          <CandidateStep
+            key={current.id}
+            candidate={current}
+            rating={ratings[current.id] ?? EMPTY}
+            onRate={(cat, v) => rate(current.id, cat, v)}
+          />
+        ) : (
+          <div className="mx-auto max-w-2xl">
+            <h2 className="text-2xl font-semibold tracking-tight text-gray-900">{t("reviewTitle")}</h2>
+            <p className="mt-1 text-sm text-gray-500">{t("reviewDesc")}</p>
+            <ul className="mt-5 divide-y divide-gray-100 border-y border-gray-200">
+              {ordered.map((c, i) => {
+                const r = ratings[c.id] ?? EMPTY;
+                const n = ratedCount(r);
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      onClick={() => setStep(i)}
+                      className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-gray-50"
+                    >
+                      <Photo src={c.profileImage} name={c.name} compact sizes="48px" className="h-14 w-11 shrink-0 rounded-md" />
+                      <div className="min-w-0 flex-1">
+                        <p className="flex items-center gap-1.5 truncate text-[15px] font-medium text-gray-900">
+                          <GenderMark gender={c.gender} />
+                          {c.name}
+                        </p>
+                        {n === 3 ? (
+                          <p className="mt-0.5 text-[13px] tabular-nums text-gray-500">
+                            {CATEGORIES.map((cat) => `${t(cat.label)} ${r[cat.key]}`).join(" · ")}
+                          </p>
+                        ) : (
+                          <p className="mt-0.5 text-[13px] font-medium text-red-600">
+                            {n === 0 ? t("notRated") : t("missing", { n: 3 - n })}
+                          </p>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-right tabular-nums">
+                        <span className={cn("text-lg font-semibold", n === 3 ? "text-gray-900" : "text-gray-300")}>{totalOf(r)}</span>
+                        <span className="text-sm text-gray-400">/30</span>
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-4 text-[13px] text-gray-500">
+              {t("judgingAs")}{" "}
+              <span className="font-code tracking-wider text-gray-900">{judgeCode}</span>
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom bar: Back / total / Next, always within thumb reach */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-white/90">
+        <Container className="flex items-center gap-3 py-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="h-12 w-12 shrink-0 px-0 sm:w-auto sm:px-5"
+            disabled={step === 0}
+            onClick={() => setStep((s) => Math.max(0, s - 1))}
+            aria-label={t("back")}
+          >
+            <ArrowLeft />
+            <span className="hidden sm:inline">{t("back")}</span>
+          </Button>
+
+          {current ? (
             <>
-              <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-              Processing Ratings...
+              <div className="min-w-0 flex-1 text-center leading-tight">
+                <p className="text-xs text-gray-500">{t("of", { n: step + 1, total: ordered.length })}</p>
+                <p className="tabular-nums">
+                  <span className="text-lg font-semibold text-gray-900">{totalOf(ratings[current.id])}</span>
+                  <span className="text-sm text-gray-400">/30</span>
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="lg"
+                variant={ratedCount(ratings[current.id]) === 3 ? "default" : "outline"}
+                className="h-12 shrink-0 px-5"
+                onClick={() => setStep((s) => s + 1)}
+              >
+                {step === ordered.length - 1 ? t("review") : t("next")}
+                <ArrowRight />
+              </Button>
             </>
           ) : (
-            <>
-              <Gavel className="w-5 h-5 mr-2" />
-              Submit All Ratings
-            </>
+            <Button type="button" size="lg" className="h-12 flex-1" disabled={loading} onClick={submit}>
+              {loading && <Loader2 className="animate-spin" />}
+              {loading ? t("submitting") : missing > 0 ? t("missing", { n: missing }) : t("submit")}
+            </Button>
           )}
-        </Button>
-      </motion.div>
+        </Container>
+      </div>
 
-      {/* Success Dialog */}
       <Dialog open={showSuccessDialog} onOpenChange={setShowSuccessDialog}>
-        <DialogContent className="sm:max-w-[425px] rounded-2xl">
+        <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-2xl">
-              <Sparkles className="w-6 h-6 text-green-600" />
-              Ratings Submitted Successfully!
+            <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-green-600" />
+              {t("submittedTitle")}
             </DialogTitle>
-            <DialogDescription className="text-base pt-2">
-              Your ratings have been recorded. Would you like to go to the home page?
-            </DialogDescription>
+            <DialogDescription className="pt-1">{t("submittedDesc")}</DialogDescription>
           </DialogHeader>
-          <DialogFooter className="flex gap-3 sm:gap-0">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowSuccessDialog(false);
-                setLoading(false);
-              }}
-              className="flex-1 sm:flex-initial"
-            >
-              Stay Here
+          <DialogFooter className="gap-2 pt-2 sm:gap-0">
+            <Button type="button" variant="outline" size="lg" onClick={() => setShowSuccessDialog(false)}>
+              {t("stay")}
             </Button>
             <Button
+              type="button"
+              size="lg"
               onClick={() => {
                 setShowSuccessDialog(false);
-                setLoading(false);
                 router.push("/");
               }}
-              className="flex-1 sm:flex-initial bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 hover:from-candidate-male-700 hover:via-candidate-female-600 hover:to-candidate-male-700 text-white"
             >
-              <Home className="w-4 h-4 mr-2" />
-              Go to Home
+              {t("goHome")}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </form>
+    </>
   );
 }

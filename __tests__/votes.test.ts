@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// votes.ts imports authz, which imports the Convex auth setup (needs env vars)
+vi.mock('../convex/auth', () => ({ auth: { getUserId: vi.fn() } }));
 import { calculateCandidateScores } from '../convex/scoreCalculation';
+import { ballotError } from '../convex/votes';
 import type { Id } from '../convex/_generated/dataModel';
 
 // Mock Convex types
@@ -351,53 +355,16 @@ describe('Voting Logic Tests (with mocked Convex context)', () => {
   });
 
   describe('addRatings logic', () => {
-    it('should validate zero rating count limit', () => {
-      const ratings = [
-        { candidateId: 'c1' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c2' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c3' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c4' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c5' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c6' as Id<'candidates'>, rating: 0 },
-      ];
-
-      const zeroRatings = ratings.filter((r) => r.rating <= 0);
-      const zeroRatingCount = zeroRatings.length;
-
-      expect(zeroRatingCount).toBe(6);
-      expect(zeroRatingCount > 5).toBe(true); // Should fail validation
-    });
-
-    it('should allow up to 5 zero ratings', () => {
-      const ratings = [
-        { candidateId: 'c1' as Id<'candidates'>, rating: 10 },
-        { candidateId: 'c2' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c3' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c4' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c5' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c6' as Id<'candidates'>, rating: 0 },
-      ];
-
-      const zeroRatings = ratings.filter((r) => r.rating <= 0);
-      const zeroRatingCount = zeroRatings.length;
-
-      expect(zeroRatingCount).toBe(5);
-      expect(zeroRatingCount > 5).toBe(false); // Should pass validation
-    });
-
-    it('should skip ratings with zero or negative values', () => {
-      const ratings = [
-        { candidateId: 'c1' as Id<'candidates'>, rating: 10 },
-        { candidateId: 'c2' as Id<'candidates'>, rating: 0 },
-        { candidateId: 'c3' as Id<'candidates'>, rating: -5 },
-        { candidateId: 'c4' as Id<'candidates'>, rating: 15 },
-      ];
-
-      const processedRatings = ratings.filter((r) => r.rating > 0);
-      
-      expect(processedRatings).toHaveLength(2);
-      expect(processedRatings[0].rating).toBe(10);
-      expect(processedRatings[1].rating).toBe(15);
+    // The old "up to 5 zero ratings" rule is gone: every finalist needs all
+    // three categories, 1-10 each (see ballotError in security.test.ts).
+    it('rejects a ballot with a zero or missing category', () => {
+      const finalists = ['c1', 'c2'];
+      const full = { dressing: 5, performance: 5, qa: 5 };
+      expect(ballotError([{ candidateId: 'c1', scores: full }, { candidateId: 'c2', scores: full }], finalists)).toBeNull();
+      expect(
+        ballotError([{ candidateId: 'c1', scores: full }, { candidateId: 'c2', scores: { ...full, qa: 0 } }], finalists)
+      ).toMatch(/whole number from 1 to 10/);
+      expect(ballotError([{ candidateId: 'c1', scores: full }], finalists)).toMatch(/every finalist/);
     });
 
     it('should validate raw rating storage (no scaling)', () => {

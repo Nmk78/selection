@@ -1,5 +1,5 @@
 import { Metadata } from "next";
-import ResultsContent from "../../results/ResultsContent";
+import ResultsContent from "./ResultsContent";
 import { getTranslations } from "next-intl/server";
 
 export async function generateMetadata(): Promise<Metadata> {

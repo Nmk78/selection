@@ -1,6 +1,7 @@
 "use client";
 
 import CandidateDetailsComponent from "@/components/CandidateDetails";
+import { jsonLd as toJsonLd } from "@/lib/jsonLd";
 
 
 interface Candidate {
@@ -41,27 +42,21 @@ export default function CandidatePageClient({ candidate }: { candidate: Candidat
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLd) }}
       />
-      <div className="w-full min-h-screen bg-Cbackground px-0 py-0 sm:px-6 lg:px-8">
-        <main className="max-w-7xl mx-auto w-full flex flex-col items-center justify-center">
-          <div className="w-full max-w-4xl mx-auto bg-Cbackground md:my-5 rounded-none shadow-lg">
-            <CandidateDetailsComponent
-              id={candidate._id}
-              name={candidate.name}
-              major={candidate.major}
-              age={candidate.age}
-              gender={candidate.gender}
-              height={candidate.height}
-              weight={candidate.weight}
-              intro={candidate.intro}
-              hobbies={candidate.hobbies}
-              carouselImages={candidate.carouselImages}
-              profileImage={candidate.profileImage}
-            />
-          </div>
-        </main>
-      </div>
+      <CandidateDetailsComponent
+        id={candidate._id}
+        name={candidate.name}
+        major={candidate.major}
+        age={candidate.age}
+        gender={candidate.gender}
+        height={candidate.height}
+        weight={candidate.weight}
+        intro={candidate.intro}
+        hobbies={candidate.hobbies}
+        carouselImages={candidate.carouselImages}
+        profileImage={candidate.profileImage}
+      />
     </>
   );
 }

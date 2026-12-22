@@ -1,89 +1,78 @@
 "use client";
 
-import { useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { useQuery } from "convex/react";
+import Autoplay from "embla-carousel-autoplay";
 import { api } from "@/convex/_generated/api";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "./ui/carousel";
-import Autoplay from "embla-carousel-autoplay";
-import { Skeleton } from "./ui/skeleton";
-import { Card, CardContent } from "./ui/card";
 
+// The photo strip at the top of the home page: every candidate photo, in a
+// shuffled order that stays put while you're on the page.
 export default function CarouselComponent() {
   const images = useQuery(api.candidates.getAllImages);
+  // The strip is decoration, so a photo that fails to load is dropped, not shown as a placeholder
+  const [broken, setBroken] = useState<Set<string>>(new Set());
+  const plugin = useRef(Autoplay({ delay: 3500, stopOnInteraction: true, stopOnMouseEnter: true }));
 
-  const plugin = useRef(Autoplay({ delay: 3000, stopOnInteraction: true }));
+  const shuffled = useMemo(() => {
+    if (!images) return [];
+    const a = [...images];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    // At most 12 photos a visit: the strip autoplays, so every photo in it is
+    // eventually downloaded, and an event can have 70+ photos
+    return a.slice(0, 12);
+  }, [images]);
+
+  // As in production: one photo across on phones, two on tablets, five on desktop,
+  // edge to edge, each with its "3 / 12" counter
+  const item = "basis-full pl-0 md:basis-1/2 lg:basis-1/5";
 
   if (!images) {
     return (
-      <div className="w-full max-w-7xl md:mt-2 mx-auto overflow-hidden">
-        <div className="p-0 ">
-          <Carousel className="w-full rounded-none md:rounded-t-xl">
-            <CarouselContent>
-              {[...Array(4)].map((_, index) => (
-                <CarouselItem key={index} className="relative rounded-none pl-0 md:basis-1/2 lg:basis-1/5">
-                  <div className="aspect-[3/4] w-full relative">
-                    <Skeleton className="w-full h-full absolute inset-0" />
-                  </div>
-                  <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 z-30">
-                    <Skeleton className="w-16 h-6" />
-                  </div>
-                </CarouselItem>
-              ))}
-            </CarouselContent>
-          </Carousel>
-        </div>
+      <div className="flex overflow-hidden">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className={`${item} aspect-[3/4] shrink-0 animate-pulse bg-gradient-to-br from-candidate-male-50 to-candidate-female-50`} />
+        ))}
       </div>
     );
   }
-
-  if (!images || images.length === 0) {
-    return (
-      <Card className="w-full max-w-4xl mx-auto">
-        <CardContent className="flex items-center justify-center h-60 text-red-500">
-          Failed to load images. Please try again.
-        </CardContent>
-      </Card>
-    );
-  }
-
-  // Randomize the images array
-  const randomImages = [...images].sort(() => Math.random() - 0.5);
+  const shown = shuffled.filter((u) => !broken.has(u));
+  if (shown.length === 0) return null;
 
   return (
-    <Card className="w-full max-w-7xl rounded-none md:rounded-t-xl md:mt-2 mx-auto overflow-hidden">
-      <CardContent className="p-0 rounded-none md:rounded-xl">
-        <Carousel
-          plugins={[plugin.current]}
-          onMouseEnter={plugin.current.stop}
-          onMouseLeave={plugin.current.reset}
-          className="w-full rounded-none md:rounded-xl"
-        >
-          <CarouselContent className="rounded-none">
-            {randomImages.map((url, index) => (
-              <CarouselItem key={index} className="relative rounded-none pl-0 md:basis-1/2 lg:basis-1/5">
-                <div className="aspect-[3/4] w-full rounded-none relative">
-                  <Image
-                    src={url}
-                    alt={`Full-body Image ${index + 1}`}
-                    fill
-                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                    style={{ objectFit: "cover" }}
-                    className=" rounded-none"
-                  />
-                </div>
-                <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 z-30">
-                  <span className="text-white font-thin text-sm sm:text-base relative inline-block px-2 py-1 bg-gray-600 bg-opacity-20 rounded-full">
-                    {index + 1} / {randomImages.length}
-                  </span>
-                </div>
-              </CarouselItem>
-            ))}
-          </CarouselContent>
-          <CarouselPrevious className="hidden md:flex" />
-          <CarouselNext className="hidden md:flex" />
-        </Carousel>
-      </CardContent>
-    </Card>
+    <Carousel
+      plugins={[plugin.current]}
+      opts={{ loop: true, align: "start" }}
+      className="w-full overflow-hidden"
+    >
+      <CarouselContent className="ml-0">
+        {shown.map((url, i) => (
+          <CarouselItem key={url} className={item}>
+            <div className="relative aspect-[3/4] overflow-hidden bg-gray-100">
+              <Image
+                src={url}
+                alt=""
+                fill
+                // Only the first photo is the page's opening image; the rest load lazily as the strip moves
+                priority={i === 0}
+                fetchPriority={i === 0 ? "high" : undefined}
+                sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 260px"
+                onError={() => setBroken((b) => new Set(b).add(url))}
+                className="object-cover"
+              />
+              <span className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-gray-900/30 px-2.5 py-1 text-sm font-light tabular-nums text-white backdrop-blur-sm">
+                {i + 1} / {shown.length}
+              </span>
+            </div>
+          </CarouselItem>
+        ))}
+      </CarouselContent>
+      <CarouselPrevious className="left-3 hidden h-11 w-11 border-0 bg-white/85 shadow-md md:flex" />
+      <CarouselNext className="right-3 hidden h-11 w-11 border-0 bg-white/85 shadow-md md:flex" />
+    </Carousel>
   );
 }

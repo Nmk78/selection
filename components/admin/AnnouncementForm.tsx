@@ -8,8 +8,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/hooks/use-toast";
-import { Loader2, Edit, Plus, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Id } from "@/convex/_generated/dataModel";
+import { ErrorNote, serverMessage } from "./shared";
 
 interface AnnouncementFormProps {
   closeModal: () => void;
@@ -30,6 +31,7 @@ export default function AnnouncementForm({
   const [type, setType] = useState<"info" | "important" | "warning" | "success">("info");
   const [active, setActive] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const createAnnouncement = useMutation(api.announcements.create);
   const updateAnnouncement = useMutation(api.announcements.update);
@@ -58,6 +60,7 @@ export default function AnnouncementForm({
       return;
     }
 
+    setError(null);
     setIsLoading(true);
     try {
       if (editingId) {
@@ -84,14 +87,7 @@ export default function AnnouncementForm({
       }
       closeModal();
     } catch (error) {
-      toast({
-        title: "Error",
-        description:
-          error instanceof Error
-            ? error.message
-            : "Failed to save announcement. Please try again.",
-        variant: "destructive",
-      });
+      setError(serverMessage(error, "Couldn't save the announcement. Try again."));
     } finally {
       setIsLoading(false);
     }
@@ -99,24 +95,22 @@ export default function AnnouncementForm({
 
   const getTypeColor = (type: string) => {
     switch (type) {
-      case "info":
-        return "text-blue-600 bg-blue-50 border-blue-200";
       case "important":
-        return "text-red-600 bg-red-50 border-red-200";
+        return "bg-red-500";
       case "warning":
-        return "text-amber-600 bg-amber-50 border-amber-200";
+        return "bg-amber-500";
       case "success":
-        return "text-green-600 bg-green-50 border-green-200";
+        return "bg-green-500";
       default:
-        return "text-gray-600 bg-gray-50 border-gray-200";
+        return "bg-gray-400";
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl mx-auto">
+    <form onSubmit={handleSubmit} className="mx-auto max-w-2xl space-y-6">
       <div className="space-y-2">
-        <Label htmlFor="message" className="text-sm font-medium">
-          Message <span className="text-red-500">*</span>
+        <Label htmlFor="message" className="text-sm font-normal text-gray-500">
+          Message <span className="text-gray-400">*</span>
         </Label>
         <Textarea
           id="message"
@@ -126,16 +120,16 @@ export default function AnnouncementForm({
           disabled={isLoading}
           rows={5}
           required
-          className="w-full resize-none"
+          className="w-full resize-none border-gray-200"
         />
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-gray-400">
           {message.length} characters
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor="type" className="text-sm font-medium">
+          <Label htmlFor="type" className="text-sm font-normal text-gray-500">
             Type
           </Label>
           <select
@@ -145,7 +139,7 @@ export default function AnnouncementForm({
               setType(e.target.value as "info" | "important" | "warning" | "success")
             }
             disabled={isLoading}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-11 w-full rounded-md border border-gray-200 sm:h-10 bg-white px-3 py-2 text-sm text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
             <option value="info">Info</option>
             <option value="important">Important</option>
@@ -155,10 +149,10 @@ export default function AnnouncementForm({
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="active" className="text-sm font-medium">
-            Status
+          <Label htmlFor="active" className="text-sm font-normal text-gray-500">
+            Show on site
           </Label>
-          <div className="flex items-center space-x-3 h-10 px-3 rounded-md border bg-background">
+          <div className="flex h-11 items-center gap-3 rounded-md border border-gray-200 px-3 sm:h-10">
             <Switch
               id="active"
               checked={active}
@@ -167,58 +161,53 @@ export default function AnnouncementForm({
             />
             <Label
               htmlFor="active"
-              className="cursor-pointer text-sm font-normal"
+              className="cursor-pointer text-sm font-normal text-gray-900"
             >
-              {active ? "Active" : "Inactive"}
+              {active ? "Shown in the banner" : "Hidden"}
             </Label>
           </div>
         </div>
       </div>
 
       {message && (
-        <div className="p-4 rounded-lg border-2">
-          <p className="text-xs font-medium text-gray-500 mb-2">Preview:</p>
-          <div
-            className={`p-3 rounded-md border ${getTypeColor(type)}`}
-          >
-            <p className="text-sm font-medium">{type.toUpperCase()}</p>
-            <p className="text-sm mt-1">{message}</p>
+        <div className="space-y-2">
+          <p className="text-xs text-gray-500">Preview:</p>
+          <div className="rounded-md border border-gray-200 p-3">
+            <p className="flex items-center gap-2 text-xs font-medium tracking-wide text-gray-500">
+              <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${getTypeColor(type)}`} />
+              {type.toUpperCase()}
+            </p>
+            <p className="mt-1 whitespace-pre-line break-words text-sm text-gray-900">{message}</p>
           </div>
         </div>
       )}
 
-      <div className="flex gap-3 pt-4 border-t">
-        <Button
-          type="submit"
-          disabled={isLoading || !message.trim()}
-          className="flex-1 sm:flex-none sm:min-w-[140px]"
-        >
-          {isLoading ? (
-            <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              Saving...
-            </>
-          ) : editingId ? (
-            <>
-              <Edit className="w-4 h-4 mr-2" />
-              Update
-            </>
-          ) : (
-            <>
-              <Plus className="w-4 h-4 mr-2" />
-              Create
-            </>
-          )}
-        </Button>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-4 sm:flex-row sm:justify-end">
         <Button
           type="button"
           variant="outline"
           onClick={closeModal}
           disabled={isLoading}
-          className="flex-1 sm:flex-none sm:min-w-[100px]"
+          className="h-11 sm:h-10 sm:min-w-[100px]"
         >
-          <X className="w-4 h-4 mr-2" />
           Cancel
+        </Button>
+        <Button
+          type="submit"
+          disabled={isLoading || !message.trim()}
+          className="h-11 sm:h-10 sm:min-w-[120px]"
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Saving...
+            </>
+          ) : editingId ? (
+            "Save"
+          ) : (
+            "Post announcement"
+          )}
         </Button>
       </div>
     </form>

@@ -1,147 +1,133 @@
 "use client";
 
-import { FolderGit, FolderGit2, Github, Laptop, Mail } from "lucide-react";
-import { motion } from "framer-motion";
+import Image from "next/image";
+import { Github, Laptop, Mail } from "lucide-react";
+import { useQuery } from "convex/react";
+import { useTranslations } from "next-intl";
+import { api } from "@/convex/_generated/api";
+import { resultsOut } from "@/convex/rounds";
+import { Link, usePathname } from "@/i18n/routing";
+import { cn } from "@/lib/utils";
 
-const Footer = () => {
+type ContactLink = {
+  href: string;
+  labelKey: "email" | "github" | "portfolio" | "v1" | "v2";
+  icon?: React.ComponentType<{ className?: string }>;
+  // Visible text when it differs from the full (screen reader) label
+  short?: string;
+};
+
+const contactLinks: ContactLink[] = [
+  // { href: "mailto:naymyokhant78@gmail.com", labelKey: "email", icon: Mail },
+  // { href: "https://github.com/Nmk78/", labelKey: "github", icon: Github },
+  // { href: "http://naymyokhant.online", labelKey: "portfolio", icon: Laptop },
+  { href: "https://www.naymyokhant.dev/project/672c471a90a3619dbf395b64", labelKey: "v1", short: "V1" },
+  { href: "https://www.naymyokhant.dev/project/67958c5755186cb48a1060d1", labelKey: "v2", short: "V2" },
+];
+
+// Plain text links: colour and a hairline underline on hover, nothing boxed
+const linkBase =
+  "inline-flex min-h-11 items-center gap-1.5 underline-offset-[6px] decoration-1 transition-colors motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-candidate-male-500";
+
+// The site signs off with the script "PU Selection" wordmark over the same soft
+// blue-to-teal wash as the nav; everything around it stays small and quiet.
+export default function Footer() {
+  const t = useTranslations("footer");
+  const pathname = usePathname();
+  const round = useQuery(api.metadata.getActive)?.round;
+
+  const siteLinks = [
+    { href: "/", label: t("home") },
+    { href: "/check", label: t("checkKey") },
+    { href: "/policy", label: t("policy") },
+    // Like the nav, Results only leads somewhere once they are published
+    ...(resultsOut(round) ? [{ href: "/results", label: t("results") }] : []),
+  ];
+  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+
+  // Judges score on a focused, app-like page: no footer there
+  if (pathname.startsWith("/judge")) return null;
+
   return (
-    <footer className="relative w-full overflow-hidden">
-      {/* Elegant gradient background with subtle glassmorphism */}
-      <div className="absolute inset-0 bg-gradient-to-b from-white via-candidate-male-50/40 to-candidate-female-50/30 backdrop-blur-sm" />
-
-      {/* Decorative top accent */}
-      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-candidate-male-400 via-candidate-female-400 to-transparent opacity-60" />
-
-      <div className="relative w-full px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-        <div className="flex flex-col items-center space-y-6">
-          {/* Purpose Section */}
-          <motion.div
-            className="text-center w-full max-w-7xl"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+    <footer className="mt-auto w-full border-t border-candidate-male-100 bg-gradient-to-br from-white via-candidate-male-50/70 to-candidate-female-50/80">
+      <div className="mx-auto grid max-w-7xl gap-x-12 gap-y-4 px-4 pb-6 pt-7 sm:px-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:pb-8 md:pt-10 lg:px-8">
+        <div className="max-w-md">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-candidate-male-500"
           >
-            <h2 className="text-2xl sm:text-3xl font-bold font-geistMono mb-4 bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 bg-clip-text text-transparent bg-[length:200%_auto] animate-gradient">
-              Purpose
-            </h2>
-            <div className="w-24 h-0.5 mx-auto mb-6 bg-gradient-to-r from-transparent via-candidate-male-400 via-candidate-female-400 to-transparent rounded-full" />
-            <p className="font-geistSans font-light text-sm sm:text-base text-candidate-male-700 leading-relaxed">
-              This website has been developed as a personal project with the
-              primary objective of serving as an online voting system within the{" "}
-              <strong className="font-semibold text-candidate-male-800">
-                Polytechnic University (Myeik)
-              </strong>
-              . The main purpose is to simplify and enhance the voting process,
-              providing a user-friendly platform for the PU Myeik community to
-              engage in online voting seamlessly.
-            </p>
-          </motion.div>
-
-          {/* Social Links */}
-          <motion.div
-            className="flex items-center justify-center gap-6 sm:gap-8 pt-4"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-          >
-            <SocialLink
-              href="mailto:naymyokhant78@gmail.com"
-              icon={<Mail className="w-5 h-5" />}
-              label="Email"
-              delay={0}
-            />
-            <SocialLink
-              href="https://github.com/Nmk78/"
-              icon={<Github className="w-5 h-5" />}
-              label="GitHub"
-              delay={0.1}
-            />
-            <SocialLink
-              href="http://naymyokhant.online"
-              icon={<Laptop className="w-5 h-5" />}
-              label="Portfolio"
-              delay={0.2}
-              external
-            />{" "}
-            <SocialLink
-              href="https://www.naymyokhant.online/project/672c471a90a3619dbf395b64"
-              icon={<FolderGit2 className="w-5 h-5" />}
-              label="V1"
-              delay={0.2}
-              external
-            />{" "}
-            <SocialLink
-              href="https://www.naymyokhant.online/project/67958c5755186cb48a1060d1"
-              icon={<FolderGit className="w-5 h-5" />}
-              label="V2"
-              delay={0.2}
-              external
-            />
-          </motion.div>
-
-          {/* Copyright */}
-          <motion.div
-            className="pt-4 border-t border-candidate-male-200/50 w-full max-w-3xl"
-            initial={{ opacity: 0 }}
-            whileInView={{ opacity: 1 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.3 }}
-          >
-            <p className="text-center text-xs sm:text-sm text-candidate-male-600/70 font-geistSans font-light">
-              © {new Date().getFullYear()} PU Selection. All rights reserved.
-            </p>
-          </motion.div>
+            {/* <Image src="/logo-128.webp" alt={t("logoAlt")} width={44} height={44} className="h-11 w-11" /> */}
+            <span className="font-quindelia text-[2rem] leading-none text-candidate-male-700 md:text-[2.5rem]">
+              {t("brand")}
+            </span>
+          </Link>
+          <p className="mt-3 text-sm leading-relaxed text-candidate-male-900/80">
+            {t.rich("purpose", {
+              uni: (chunks) => <strong className="font-semibold text-candidate-male-800">{chunks}</strong>,
+            })}
+          </p>
         </div>
+
+        <div className="flex flex-col md:items-end">
+          <nav aria-label={t("siteLinks")}>
+            <ul className="flex flex-wrap gap-x-6 md:justify-end">
+              {siteLinks.map(({ href, label }) => {
+                const active = isActive(href);
+                return (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        linkBase,
+                        "text-sm font-semibold",
+                        active
+                          ? "text-candidate-male-800 underline decoration-candidate-female-500"
+                          : "text-candidate-male-700 hover:text-candidate-male-900 hover:underline hover:decoration-candidate-female-400",
+                      )}
+                    >
+                      {label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          <ul aria-label={t("contactLinks")} className="flex flex-wrap gap-x-5 md:justify-end">
+            {contactLinks.map(({ href, labelKey, icon: Icon, short }) => {
+              const external = href.startsWith("http");
+              return (
+                <li key={labelKey}>
+                  <a
+                    href={href}
+                    target={external ? "_blank" : undefined}
+                    rel={external ? "noopener noreferrer" : undefined}
+                    title={t(labelKey)}
+                    className={cn(
+                      linkBase,
+                      "text-[13px] text-candidate-male-900/70 hover:text-candidate-male-800 hover:underline hover:decoration-candidate-female-400",
+                    )}
+                  >
+                    {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                    <span aria-hidden={short ? true : undefined}>{short ?? t(labelKey)}</span>
+                    {(short || external) && (
+                      <span className="sr-only">
+                        {short ? t(labelKey) : ""}
+                        {external ? ` ${t("newTab")}` : ""}
+                      </span>
+                    )}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        <p suppressHydrationWarning className="border-t border-candidate-male-100 pt-4 text-xs text-candidate-male-900/70 md:col-span-2">
+          {t("copyright", { year: new Date().getFullYear() })}
+        </p>
       </div>
     </footer>
   );
-};
-
-interface SocialLinkProps {
-  href: string;
-  icon: React.ReactNode;
-  label: string;
-  delay?: number;
-  external?: boolean;
 }
-
-const SocialLink = ({
-  href,
-  icon,
-  label,
-  delay = 0,
-  external = false,
-}: SocialLinkProps) => {
-  return (
-    <motion.a
-      href={href}
-      target={external ? "_blank" : undefined}
-      rel={external ? "noopener noreferrer" : undefined}
-      aria-label={label}
-      className="relative group"
-      initial={{ opacity: 0, scale: 0.8 }}
-      whileInView={{ opacity: 1, scale: 1 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.3, delay }}
-      whileHover={{ scale: 1.1 }}
-      whileTap={{ scale: 0.95 }}
-    >
-      {/* Background glow effect */}
-      <div title={label} className="absolute inset-0 bg-gradient-to-br from-candidate-male-400/20 to-candidate-female-400/20 rounded-xl blur-lg opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-10" />
-
-      {/* Icon container */}
-      <div className="relative p-3 rounded-xl bg-white/80 backdrop-blur-sm border border-candidate-male-200/50 group-hover:border-candidate-male-400/50 transition-all duration-300 shadow-sm group-hover:shadow-md">
-        <div className="text-candidate-male-600 group-hover:text-candidate-male-700 transition-colors duration-300">
-          {icon}
-        </div>
-      </div>
-
-      {/* Bottom accent line */}
-      <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-0.5 bg-gradient-to-r from-candidate-male-500 to-candidate-female-500 group-hover:w-full transition-all duration-300 rounded-full" />
-    </motion.a>
-  );
-};
-
-export default Footer;

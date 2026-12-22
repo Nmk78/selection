@@ -1,13 +1,22 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import { calculateCandidateScores } from "./scoreCalculation";
+import { scoreRoom } from "./scoreCalculation";
+import { canSeeScores, findRoomBySlugOrId, isRoomPublic, publicRoom } from "./authz";
 
-// Get all archived (non-active) rooms
+const HIDDEN = {
+  success: false,
+  message: "Results for this room are not published yet.",
+  data: [],
+};
+
+// Get all archived (non-active) rooms that are public (same rule as the
+// results: see isRoomPublic). An archived room that never reached the Result
+// step stays out of the list unless it is from before the cut-off.
 export const getArchiveMetadatas = query({
   args: {},
   handler: async (ctx) => {
     const allMetadata = await ctx.db.query("metadata").collect();
-    const archived = allMetadata.filter((m) => !m.active);
+    const archived = allMetadata.filter((m) => !m.active && isRoomPublic(m)).map(publicRoom);
 
     if (archived.length === 0) {
       return {
@@ -40,7 +49,7 @@ export const getArchiveMetadataById = query({
 
     return {
       success: true,
-      data: metadata,
+      data: publicRoom(metadata),
     };
   },
 });
@@ -49,10 +58,8 @@ export const getArchiveMetadataById = query({
 export const getArchiveMetadataBySlug = query({
   args: { slug: v.string() },
   handler: async (ctx, args) => {
-    const metadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
-      .first();
+    // Rooms created before slugs existed are linked by id
+    const metadata = await findRoomBySlugOrId(ctx, args.slug);
 
     if (!metadata) {
       return {
@@ -64,7 +71,7 @@ export const getArchiveMetadataBySlug = query({
 
     return {
       success: true,
-      data: metadata,
+      data: publicRoom(metadata),
     };
   },
 });
@@ -73,6 +80,10 @@ export const getArchiveMetadataBySlug = query({
 export const getCandidatesWithStatsAndTitles = query({
   args: { roomId: v.id("metadata") },
   handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room || !(await canSeeScores(ctx, room))) {
+      return HIDDEN;
+    }
     const candidates = await ctx.db
       .query("candidates")
       .withIndex("by_roomId", (q) => q.eq("roomId", args.roomId))
@@ -83,7 +94,7 @@ export const getCandidatesWithStatsAndTitles = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", args.roomId))
       .collect();
 
-    const candidatesWithStatsRaw = calculateCandidateScores(candidates, votes);
+    const candidatesWithStatsRaw = scoreRoom(room, candidates, votes);
     const candidatesWithStats = candidatesWithStatsRaw.map((candidate) => ({
       ...candidate,
       id: candidate._id,
@@ -91,9 +102,9 @@ export const getCandidatesWithStatsAndTitles = query({
       title: null as string | null,
     }));
 
-    // Sort by combinedScore
+    // Final order (scoreRoom applies the room's scoring rule)
     const sorted = candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
 
     // Separate by gender
@@ -128,10 +139,8 @@ export const getCandidatesWithStatsAndTitlesBySlug = query({
   args: { slug: v.string() },
   handler: async (ctx, args) => {
     // First get the metadata by slug
-    const metadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
-      .first();
+    // Rooms created before slugs existed are linked by id
+    const metadata = await findRoomBySlugOrId(ctx, args.slug);
 
     if (!metadata) {
       return {
@@ -139,6 +148,10 @@ export const getCandidatesWithStatsAndTitlesBySlug = query({
         message: "Metadata not found.",
         data: [],
       };
+    }
+
+    if (!(await canSeeScores(ctx, metadata))) {
+      return HIDDEN;
     }
 
     const candidates = await ctx.db
@@ -151,7 +164,7 @@ export const getCandidatesWithStatsAndTitlesBySlug = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", metadata._id))
       .collect();
 
-    const candidatesWithStatsRaw = calculateCandidateScores(candidates, votes);
+    const candidatesWithStatsRaw = scoreRoom(metadata, candidates, votes);
     const candidatesWithStats = candidatesWithStatsRaw.map((candidate) => ({
       ...candidate,
       id: candidate._id,
@@ -159,9 +172,9 @@ export const getCandidatesWithStatsAndTitlesBySlug = query({
       title: null as string | null,
     }));
 
-    // Sort by combinedScore
+    // Final order (scoreRoom applies the room's scoring rule)
     const sorted = candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
 
     // Separate by gender
@@ -220,23 +233,26 @@ export const getArchivedCandidateById = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", candidate.roomId))
       .collect();
 
-    const candidatesWithStatsRaw = calculateCandidateScores(allCandidates, votes);
+    const candidatesWithStatsRaw = scoreRoom(metadata, allCandidates, votes);
     const candidatesWithStats = candidatesWithStatsRaw.map((c) => ({
       id: c._id,
       gender: c.gender,
       combinedScore: c.combinedScore,
+      rank: c.rank,
     }));
 
     const sorted = candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
 
     const males = sorted.filter((c) => c.gender === "male");
     const females = sorted.filter((c) => c.gender === "female");
 
-    // Determine title
+    // Determine title (hidden until the room's results are published)
     let title: string | null = null;
-    if (males[0]?.id === args.candidateId) {
+    if (!(await canSeeScores(ctx, metadata))) {
+      title = null;
+    } else if (males[0]?.id === args.candidateId) {
       title = "King";
     } else if (males[1]?.id === args.candidateId) {
       title = "Prince";
@@ -272,10 +288,7 @@ export const getArchivedCandidateBySlug = query({
   args: { slug: v.string(), metadataSlug: v.string() },
   handler: async (ctx, args) => {
     // First get the metadata by slug
-    const metadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_slug", (q) => q.eq("slug", args.metadataSlug))
-      .first();
+    const metadata = await findRoomBySlugOrId(ctx, args.metadataSlug);
 
     if (!metadata) {
       return {
@@ -314,23 +327,26 @@ export const getArchivedCandidateBySlug = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", candidate.roomId))
       .collect();
 
-    const candidatesWithStatsRaw = calculateCandidateScores(allCandidates, votes);
+    const candidatesWithStatsRaw = scoreRoom(metadata, allCandidates, votes);
     const candidatesWithStats = candidatesWithStatsRaw.map((c) => ({
       id: c._id,
       gender: c.gender,
       combinedScore: c.combinedScore,
+      rank: c.rank,
     }));
 
     const sorted = candidatesWithStats.sort(
-      (a, b) => b.combinedScore - a.combinedScore
+      (a, b) => a.rank - b.rank
     );
 
     const males = sorted.filter((c) => c.gender === "male");
     const females = sorted.filter((c) => c.gender === "female");
 
-    // Determine title
+    // Determine title (hidden until the room's results are published)
     let title: string | null = null;
-    if (males[0]?.id === candidate._id) {
+    if (!(await canSeeScores(ctx, metadata))) {
+      title = null;
+    } else if (males[0]?.id === candidate._id) {
       title = "King";
     } else if (males[1]?.id === candidate._id) {
       title = "Prince";

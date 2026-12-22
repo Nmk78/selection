@@ -10,6 +10,7 @@ import {
 import Image from "next/image";
 import { X } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { useAdminAuthHeaders } from "@/lib/useAdminAuthHeaders";
 interface ImageUploaderProps {
   setProfileImage: () => void;  // Typing for the function passed as a prop
 }
@@ -23,7 +24,10 @@ export const ImageUploader = forwardRef(({ setProfileImage }: ImageUploaderProps
     }
   }, []);
 
+  const getAuthHeaders = useAdminAuthHeaders();
   const { startUpload, routeConfig } = useUploadThing("imageUploader", {
+    // The upload route only accepts signed-in admins
+    headers: getAuthHeaders,
     onClientUploadComplete: () => {
       toast({
         title: "Succeed",

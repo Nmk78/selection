@@ -1,231 +1,204 @@
 "use client";
 
-import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import CandidateSelection from "@/components/CandidateCardContainer";
-import CarouselComponent from "@/components/Carousel";
-import Footer from "@/components/Footer";
-import LivelyBackground from "@/components/LivelyBackground";
-
-import { Link } from "@/i18n/routing";
-import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { Crown, Sparkles } from "lucide-react";
-import { motion } from "framer-motion";
-import { useTranslations, useLocale } from "next-intl";
-import { usePathname } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowRight, CalendarClock, Crown, Hourglass, Trophy } from "lucide-react";
+import { useQuery } from "convex/react";
+import { useLocale, useTranslations } from "next-intl";
+import { api } from "@/convex/_generated/api";
+import { Link } from "@/i18n/routing";
+import CarouselComponent from "@/components/Carousel";
+import CandidateGallery from "@/components/CandidateCardContainer";
+import { cn } from "@/lib/utils";
+import { ROUNDS, Round, normalizeRound } from "@/convex/rounds";
 
-function HomeContentInner() {
-  const searchParams = useSearchParams();
-  const filter = searchParams.get("filter") || "mix";
+// What the public sees. The judging round is never announced: secondPreview,
+// second and secondVotingClosed all show as "finalists".
+type HeroState = "none" | "preview" | "first" | "counting" | "finalists" | "result";
+
+const PUBLIC: Record<Round, HeroState> = {
+  preview: "preview",
+  first: "first",
+  firstVotingClosed: "counting",
+  secondPreview: "finalists",
+  second: "finalists",
+  secondVotingClosed: "finalists",
+  result: "result",
+};
+
+// Keys are under `home.hero`, except the few reused from the old banner
+const STATES: Record<
+  HeroState,
+  { live?: boolean; icon?: typeof Crown; label: string; title: string; desc: string; action?: { label: string; href: string }; at: number }
+> = {
+  none: { icon: CalendarClock, label: "hero.none.label", title: "title", desc: "hero.none.desc", at: -1 },
+  preview: { icon: CalendarClock, label: "hero.preview.label", title: "hero.preview.title", desc: "hero.preview.desc", at: 0 },
+  first: {
+    live: true,
+    label: "hero.first.label",
+    title: "statusVoting",
+    desc: "hero.first.desc",
+    action: { label: "hero.first.action", href: "/check" },
+    at: 1,
+  },
+  counting: { icon: Hourglass, label: "hero.counting.label", title: "hero.counting.title", desc: "hero.counting.desc", at: 1.5 },
+  finalists: { icon: Crown, label: "hero.finalists.label", title: "hero.finalists.title", desc: "hero.finalists.desc", at: 2 },
+  result: {
+    icon: Trophy,
+    label: "hero.result.label",
+    title: "hero.result.title",
+    desc: "discoverChampions",
+    action: { label: "ctaResults", href: "/results" },
+    at: 3,
+  },
+};
+
+function LiveDot() {
+  return (
+    <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
+      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75 motion-reduce:hidden" />
+      <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" />
+    </span>
+  );
+}
+
+// The public milestones as one quiet line: Candidates · Voting · Finalists · Results.
+// `at` is where the event stands; 1.5 is "voting done, finalists not out yet".
+function Milestones({ at }: { at: number }) {
+  const t = useTranslations("home");
+  const labels = [t("hero.stepCandidates"), t("hero.stepVoting"), t("hero.stepFinalists"), t("stepResult")];
+  return (
+    <ol aria-label={t("hero.progress")} className="flex items-center gap-2.5 text-[13px] leading-5">
+      {labels.map((label, i) => {
+        const done = i < at;
+        const current = i === at;
+        return (
+          <li key={i} className="flex items-center gap-2.5" aria-current={current ? "step" : undefined}>
+            {i > 0 && <span aria-hidden className={cn("h-px w-6", i <= at ? "bg-white/70" : "bg-white/30")} />}
+            <span
+              aria-hidden
+              className={cn(
+                "h-1.5 w-1.5 shrink-0 rounded-full",
+                current ? "bg-white ring-4 ring-white/20" : done ? "bg-white" : "ring-1 ring-inset ring-white/70"
+              )}
+            />
+            <span className={cn("whitespace-nowrap", current ? "font-semibold text-white" : "text-white/90")}>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// The colour band under the photo strip, as in production: blue-to-teal, a shade
+// deeper so white text passes AA. Kept quiet: a small status line, one headline,
+// one line of text, and one action when there is something to do.
+function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchive?: string }) {
   const t = useTranslations("home");
   const locale = useLocale();
+  const reduce = useReducedMotion();
+  const my = locale === "my";
 
-  const metadata = useQuery(api.metadata.getActive);
+  const band = "relative bg-gradient-to-r from-candidate-male-700 via-candidate-female-700 to-candidate-male-700 text-white";
 
-  const round = metadata?.round;
+  if (state === undefined) return <div className={cn(band, "h-[228px] md:h-[156px]")} aria-hidden />;
+
+  const s = STATES[state];
+  const Icon = s.icon;
+  const action = state === "none" ? (lastArchive ? { label: "hero.none.action", href: lastArchive } : undefined) : s.action;
 
   return (
-    <div className="relative min-h-screen">
-      {/* <LivelyBackground /> */}
-      <div className="max-w-full px-0 sm:px-0 lg:px-4 mx-auto relative z-10">
-        <div className="max-w-7xl mx-auto ">
-          <div className="w-full md:rounded-xl overflow-hidden max-w-full mx-auto">
-            <CarouselComponent />
-            {round === "voting" ? (
-              <motion.div
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-                className="relative overflow-hidden bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 text-white py-5 px-4 md:py-6 md:px-6 shadow-lg text-center"
-              >
-                {/* Animated shimmer effect */}
-                <motion.div
-                  animate={{
-                    x: ["-100%", "200%"],
-                  }}
-                  transition={{
-                    duration: 3,
-                    repeat: Infinity,
-                    ease: "linear",
-                  }}
-                  className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent"
-                />
-                
-                <div className="relative z-10">
-                  <motion.div
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
-                    className="flex items-center justify-center gap-3 mb-2"
-                  >
-                    <motion.div
-                      animate={{
-                        scale: [1, 1.2, 1],
-                      }}
-                      transition={{
-                        duration: 2,
-                        repeat: Infinity,
-                        ease: "easeInOut",
-                      }}
-                    >
-                      <span className="w-3 h-3 bg-green-400 rounded-full shadow-lg shadow-green-400/50"></span>
-                    </motion.div>
-                    <h2 className="text-xl md:text-2xl font-bold drop-shadow-md">
-                      {t("votingOpenNow")}
-                    </h2>
-                  </motion.div>
-                  <motion.p
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.3 }}
-                    className="text-sm md:text-base text-white/95 font-medium"
-                  >
-                    {t("castYourVotes")}
-                  </motion.p>
-                </div>
-              </motion.div>
-            ) : null}
-            {/* Results banner removed - results are admin-only */}
-            {false && round === "result" ? (
-              <motion.div
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-                className="relative overflow-hidden bg-gradient-to-r from-candidate-male-600 via-candidate-female-600 to-candidate-male-600 text-white py-6 px-4 md:py-8 md:px-6 shadow-xl text-center"
-              >
-                {/* Animated shimmer effect */}
-                <motion.div
-                  animate={{
-                    x: ["-100%", "200%"],
-                  }}
-                  transition={{
-                    duration: 3,
-                    repeat: Infinity,
-                    ease: "linear",
-                  }}
-                  className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent"
-                />
+    <motion.section
+      key={state}
+      aria-labelledby="hero-title"
+      initial={reduce ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.35, ease: "easeOut" }}
+      className={band}
+    >
+      <div className="grid gap-6 px-5 py-7 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-12 md:px-10 md:py-9 lg:px-12">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-[13px] font-medium leading-5 text-white/90">
+            {s.live ? <LiveDot /> : Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+            {t(s.label)}
+          </p>
+          {state === "none" ? (
+            <h1 id="hero-title" className="mt-1 px-1 font-quindelia text-5xl leading-tight md:text-6xl">
+              {t("title")}
+            </h1>
+          ) : (
+            <h1
+              id="hero-title"
+              className={cn(
+                "mt-2 text-balance font-semibold",
+                my ? "text-[22px] leading-[1.6] md:text-[28px]" : "text-[26px] leading-tight tracking-tight md:text-[32px]"
+              )}
+            >
+              {t(s.title)}
+            </h1>
+          )}
+          <p className={cn("mt-2 max-w-lg text-pretty text-[15px] text-white/90 md:text-base", my ? "leading-7" : "leading-relaxed")}>{t(s.desc)}</p>
+        </div>
 
-                <div className="relative z-10">
-                  <motion.div
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
-                    className="flex items-center justify-center gap-3 mb-3"
-                  >
-                    <div className="relative">
-                      <Crown className="w-6 h-6 md:w-7 md:h-7 text-white/90 drop-shadow-lg" />
-                      <motion.div
-                        animate={{
-                          scale: [1, 1.2, 1],
-                          rotate: [0, 10, -10, 0],
-                        }}
-                        transition={{
-                          duration: 2,
-                          repeat: Infinity,
-                          ease: "easeInOut",
-                        }}
-                        className="absolute inset-0"
-                      >
-                        <Crown className="w-6 h-6 md:w-7 md:h-7 text-white/20" />
-                      </motion.div>
-                    </div>
-                    <h2 className="text-2xl md:text-3xl font-bold drop-shadow-md">
-                      {t("resultsAvailableNow")}
-                    </h2>
-                    {/* Decorative sparkles */}
-                    <motion.div
-                      animate={{
-                        rotate: [0, 360],
-                        scale: [1, 1.2, 1],
-                      }}
-                      transition={{
-                        duration: 3,
-                        repeat: Infinity,
-                        ease: "easeInOut",
-                      }}
-                    >
-                      <Sparkles className="w-5 h-5 md:w-6 md:h-6 text-white/50" />
-                    </motion.div>
-                  </motion.div>
-                  
-                  <motion.p
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.4 }}
-                    className="text-sm md:text-base text-white/95 mb-4 font-medium"
-                  >
-                    {t("discoverChampions")}
-                  </motion.p>
-
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.6 }}
-                  >
-                    <Link
-                      prefetch
-                      href="/results"
-                      id="results"
-                      className="group relative inline-flex items-center gap-2 bg-white/20 hover:bg-white/30 backdrop-blur-sm text-white font-semibold text-base md:text-lg px-6 py-3 md:px-8 md:py-3.5 rounded-xl border-2 border-white/40 hover:border-white/60 transition-all duration-300 shadow-lg hover:shadow-xl hover:scale-105 active:scale-95"
-                    >
-                      <span className="relative z-10">{t("viewWinners")}</span>
-                      <motion.span
-                        animate={{ x: [0, 4, 0] }}
-                        transition={{
-                          duration: 1.5,
-                          repeat: Infinity,
-                          ease: "easeInOut",
-                        }}
-                        className="relative z-10"
-                      >
-                        →
-                      </motion.span>
-                      <div className="absolute inset-0 bg-gradient-to-r from-white/10 via-transparent to-white/10 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-                    </Link>
-                  </motion.div>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.h1
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-                className={`text-3xl text-center pt-6 font-bold font-quindelia bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 bg-clip-text text-transparent bg-[length:200%_auto] animate-gradient ${locale === 'my' ? 'leading-tight' : ''}`}
+        {(state !== "none" || action) && (
+          <div className="flex flex-col gap-5 md:items-end">
+            {state !== "none" && (
+              <div className="hidden md:block">
+                <Milestones at={s.at} />
+              </div>
+            )}
+            {action && (
+              <Link
+                href={action.href}
+                prefetch
+                className="group inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white px-6 py-2.5 text-[15px] font-semibold text-candidate-male-700 shadow-sm transition-colors duration-200 hover:bg-candidate-male-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-candidate-male-700 motion-reduce:transition-none md:w-auto md:min-w-[220px]"
               >
-                {t("title")}
-              </motion.h1>
+                {t(action.label)}
+                <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
+              </Link>
             )}
           </div>
-
-          <CandidateSelection filter={filter} />
-
-          <Footer />
-        </div>
+        )}
       </div>
+    </motion.section>
+  );
+}
+
+function HomeInner() {
+  const sp = useSearchParams();
+  const filter = sp.get("filter") ?? "all";
+  const roomRaw = useQuery(api.metadata.getActive);
+  const archives = useQuery(api.archive.getArchiveMetadatas)?.data;
+
+  // Dev only: ?_round=<round>, or ?_round=none for no event, previews each state of the hero
+  const forced = process.env.NODE_ENV !== "production" ? sp.get("_round") : null;
+  const room =
+    forced === "none"
+      ? null
+      : forced && roomRaw && (ROUNDS as readonly string[]).includes(forced)
+        ? { ...roomRaw, round: forced as Round }
+        : roomRaw;
+
+  const state: HeroState | undefined = room === undefined ? undefined : room === null ? "none" : PUBLIC[normalizeRound(room.round)];
+  const last = archives?.length ? [...archives].sort((a, b) => b._creationTime - a._creationTime)[0] : undefined;
+
+  return (
+    <div className="mx-auto w-full max-w-7xl lg:px-4">
+      {/* One frame, as in production: the photo strip with the band joined under it */}
+      <div className="overflow-hidden shadow-sm md:mt-3 md:rounded-2xl">
+        {room !== null && <CarouselComponent />}
+        <Hero state={state} lastArchive={last ? `/archive/${last.slug || last._id}` : undefined} />
+      </div>
+      <CandidateGallery filter={filter} />
     </div>
   );
 }
 
 export default function HomeContent() {
   return (
-    <Suspense
-      fallback={
-        <div className="relative min-h-screen">
-          <LivelyBackground />
-          <div className="max-w-full px-0 sm:px-0 lg:px-4 mx-auto relative z-10">
-            <div className="max-w-7xl mx-auto">
-              <div className="flex items-center justify-center h-[60vh]">
-                <div className="animate-pulse text-lg">{useTranslations("common")("loading")}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      }
-    >
-      <HomeContentInner />
+    <Suspense fallback={<div className="h-[70vh]" />}>
+      <HomeInner />
     </Suspense>
   );
 }
-

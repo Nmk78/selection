@@ -1,241 +1,369 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useMutation } from "convex/react";
+import { useLocale } from "next-intl";
+import { QRCodeSVG } from "qrcode.react";
+import { CheckCircle2, Copy, Eye, EyeOff, Key, Loader2, Printer, QrCode } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { toast } from "@/hooks/use-toast";
-import { useQuery, useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
-import { Id } from "@/convex/_generated/dataModel";
-import {
-  Key,
-  Eye,
-  Plus,
-  Loader2,
-  Copy,
-  CheckCircle2,
-  Hash,
-} from "lucide-react";
-import { motion } from "framer-motion";
+import { toast } from "@/hooks/use-toast";
+import { EmptyHint, ErrorNote, Panel, SkeletonRows, serverMessage } from "./shared";
+import { useJudgeCodes } from "./useAdminCounts";
 
-export default function SpecialKeyManager({ userId }: { userId: Id<"users"> }) {
+/** Link a judge scans: opens the judge page with the code filled in (?j=). */
+function useJudgeLink() {
+  const locale = useLocale();
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  return (code: string) => `${origin}/${locale}/judge?j=${encodeURIComponent(code)}`;
+}
+
+async function copyText(text: string, what: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast({ title: "Copied", description: `${what} copied to the clipboard.` });
+    return true;
+  } catch {
+    toast({ title: "Couldn't copy", description: "Copy it by hand instead.", variant: "destructive" });
+    return false;
+  }
+}
+
+// Judge codes ("special keys") for the live event. Each code has a QR card the
+// organiser can hand to a judge, who scans it instead of typing the code.
+export default function SpecialKeyManager({
+  userId,
+  eventTitle,
+}: {
+  userId: Id<"users">;
+  eventTitle?: string;
+}) {
   const [specialKey, setSpecialKey] = useState("");
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [qrFor, setQrFor] = useState<string | null>(null);
+  // Hidden by default in case the screen is on a projector. Copy, QR and the
+  // printed cards still use the real codes.
+  const [codesVisible, setCodesVisible] = useState(false);
 
-  const specialKeysData = useQuery(api.secretKeys.getAllSpecial);
+  const { loading, codes, error: loadError } = useJudgeCodes();
   const addSpecialKey = useMutation(api.secretKeys.addSpecialKey);
+  const linkFor = useJudgeLink();
 
-  const isLoading = specialKeysData === undefined;
-  const specialKeys = specialKeysData?.data ?? [];
-
+  // Empty field: the server makes a random 10-character code. A typed code
+  // must be at least 10 characters (older, shorter codes keep working).
   const addJudgeKey = async () => {
-    if (!specialKey.trim()) {
-      toast({
-        title: "No Key Entered",
-        description: "Please enter a judge key before adding.",
-        variant: "destructive",
-      });
+    setError(null);
+    const value = specialKey.replace(/\s+/g, "").toLowerCase();
+    if (value && value.length < 10) {
+      setError("A typed judge code must be at least 10 characters. Leave the field empty to get a random one.");
       return;
     }
-
-    if (specialKeys.includes(specialKey.trim())) {
-      toast({
-        title: "Duplicate Key",
-        description: "This judge key has already been added.",
-        variant: "destructive",
-      });
+    if (value && codes.includes(value)) {
+      setError("This judge code has already been added.");
       return;
     }
-
+    setAdding(true);
     try {
-      await addSpecialKey({ userId, specialSecretKey: specialKey.trim() });
+      const added = await addSpecialKey(value ? { userId, specialSecretKey: value } : { userId });
       setSpecialKey("");
-      toast({
-        title: "Success!",
-        description: "The judge key has been successfully added.",
-      });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description:
-          error instanceof Error
-            ? error.message
-            : "An error occurred while adding the key.",
-        variant: "destructive",
-      });
+      toast({ title: "Judge code added", description: codesVisible ? added?.specialSecretKey : "Show codes to see it." });
+    } catch (err) {
+      setError(serverMessage(err, "Couldn't add the judge code."));
+    } finally {
+      setAdding(false);
     }
   };
 
-  const copyToClipboard = async (key: string, index: number) => {
-    try {
-      await navigator.clipboard.writeText(key);
-      setCopiedIndex(index);
-      setTimeout(() => setCopiedIndex(null), 2000);
-      toast({
-        title: "Copied!",
-        description: "Key copied to clipboard",
-      });
-    } catch (error) {
-      console.log("🚀 ~ copyToClipboard ~ error:", error)
-      toast({
-        title: "Failed to copy",
-        description: "Could not copy to clipboard",
-        variant: "destructive",
-      });
+  const copyCode = async (code: string) => {
+    if (await copyText(code, "Judge code")) {
+      setCopied(code);
+      setTimeout(() => setCopied(null), 2000);
     }
   };
 
   return (
-    <Card className="col-span-1 md:col-span-2 row-span-3 md:row-span-4 border-2 overflow-hidden flex flex-col w-full min-h-[400px] md:min-h-0">
-      <CardHeader className="bg-gradient-to-r py-3 pb-0 flex-shrink-0">
-        <CardTitle className="w-full py-0 flex justify-between items-center">
-          <div className="flex flex-col items-start gap-3 min-w-0">
-            <h3 className="text-xl font-bold text-gray-800">Judge Keys</h3>
-            {/* <p className="text-sm text-gray-500 font-normal">Manage special access keys</p> */}
-          </div>
-          <Dialog>
-            <DialogTrigger asChild>
-              {!isLoading && (
-                <Button
-                  variant="outline"
-                  className="flex items-center gap-2 border-2 hover:border-blue-400 hover:bg-blue-50 transition-colors flex-shrink-0"
-                >
-                  <span>{specialKeys.length}</span>
-
-                  <Eye className="w-4 h-4" />
-                </Button>
-              )}
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-[500px] max-w-[calc(100vw-2rem)]">
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2 text-2xl">
-                  <Key className="w-6 h-6 text-blue-600" />
-                  All Special Keys
-                </DialogTitle>
-              </DialogHeader>
-              <ScrollArea className="h-[400px] w-full rounded-md border-2 p-4 mt-4">
-                {specialKeys.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-full text-center py-12">
-                    <Hash className="w-12 h-12 text-gray-300 mb-4" />
-                    <p className="text-gray-500 font-medium">
-                      No keys added yet
-                    </p>
-                    <p className="text-sm text-gray-400 mt-1">
-                      Add your first key to get started
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2 pr-2">
-                    {specialKeys.map((key, index) => (
-                      <motion.div
-                        key={index}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: index * 0.05 }}
-                        className="group flex items-center justify-between p-3 bg-gradient-to-r from-gray-50 to-blue-50/30 rounded-lg border border-gray-200 hover:border-blue-300 hover:shadow-md transition-all duration-200 min-w-0"
-                      >
-                        <div className="flex items-center gap-3 flex-1 min-w-0 overflow-hidden">
-                          <div className="p-1.5 bg-blue-100 rounded-md flex-shrink-0">
-                            <Key className="w-4 h-4 text-blue-600" />
-                          </div>
-                          <code className="text-sm font-mono text-gray-700 break-words flex-1 min-w-0">
-                            {key}
-                          </code>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => copyToClipboard(key, index)}
-                          className="ml-2 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-                        >
-                          {copiedIndex === index ? (
-                            <CheckCircle2 className="w-4 h-4 text-green-600" />
-                          ) : (
-                            <Copy className="w-4 h-4 text-gray-500 hover:text-blue-600" />
-                          )}
-                        </Button>
-                      </motion.div>
-                    ))}
-                  </div>
-                )}
-              </ScrollArea>
-            </DialogContent>
-          </Dialog>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="p-6 flex-1 flex flex-col min-h-0 overflow-hidden">
-        <div className="space-y-4 flex-1 flex flex-col min-h-0">
-          {/* Statistics Card */}
-          <Card className="bg-gradient-to-br from-candidate-male-50/50 to-candidate-female-50/50 border-candidate-male-200/50 overflow-hidden relative">
-            <CardContent className="p-4 relative">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16 blur-2xl pointer-events-none" />
-              <div className="absolute bottom-0 left-0 w-24 h-24 bg-white/10 rounded-full -ml-12 -mb-12 blur-xl pointer-events-none" />
-              <div className="flex flex-row items-center justify-between z-10 mb-1">
-                <div className="flex flex-row items-center gap-2 min-w-0">
-                  <Key className="w-5 h-5 text-candidate-male-600 flex-shrink-0" />
-                  <p className="text-xl font-bold text-candidate-male-600 truncate">
-                    Total Keys
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className="text-2xl text-candidate-male-600 font-bold">
-                    {specialKeys.length}
-                  </span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          {/* Add Key Form */}
-          <form
-            className="space-y-4 flex-shrink-0"
-            onSubmit={(e) => {
-              e.preventDefault();
-              addJudgeKey();
-            }}
-          >
-            <div className="space-y-2">
-              <div className="relative">
-                <Key className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
-                <Input
-                  value={specialKey}
-                  onChange={(e) => setSpecialKey(e.target.value)}
-                  placeholder="Enter judge key..."
-                  className="w-full pl-10 pr-4 py-6 border-2 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all"
-                  disabled={isLoading}
-                />
-              </div>
+    <Panel
+      title="Judge codes"
+      description="One code per judge. Judges rate each finalist 1–10 in three categories with it, once."
+      action={
+        <JudgeCardsPrintBtn codes={codes} eventTitle={eventTitle} linkFor={linkFor} disabled={loading || codes.length === 0} />
+      }
+    >
+      <div className="space-y-5">
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            addJudgeKey();
+          }}
+        >
+          <label htmlFor="judgeCode" className="text-sm font-medium text-gray-900">
+            Add a judge code
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="relative flex-1 sm:max-w-xs">
+              <Key className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Input
+                id="judgeCode"
+                value={specialKey}
+                onChange={(e) => setSpecialKey(e.target.value)}
+                placeholder="Leave empty for a random code"
+                className="h-11 w-full border-gray-200 pl-9 font-code tracking-wider sm:h-10"
+                disabled={loading || adding}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
             </div>
-            <Button
-              type="submit"
-              onClick={addJudgeKey}
-              className="w-full bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white font-semibold py-6 shadow-md hover:shadow-lg transition-all duration-200"
-              disabled={!specialKey.trim() || isLoading}
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Adding...
-                </>
-              ) : (
-                <>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Add Special Key
-                </>
-              )}
+            <Button type="submit" variant="outline" className="h-11 sm:h-10" disabled={loading || adding}>
+              {adding && <Loader2 className="h-4 w-4 animate-spin" />}
+              {adding ? "Adding…" : "Add code"}
             </Button>
-          </form>
-        </div>
-      </CardContent>
-    </Card>
+          </div>
+          <p className="text-xs text-gray-500">
+            Add code makes a random 10-character code. To use your own, type at least 10 characters; codes are saved in lower case.
+          </p>
+          {error && <ErrorNote>{error}</ErrorNote>}
+        </form>
+
+        {loadError ? (
+          <ErrorNote>{loadError}</ErrorNote>
+        ) : loading ? (
+          <SkeletonRows rows={3} />
+        ) : codes.length === 0 ? (
+          <EmptyHint
+            title="No judge codes yet"
+            description="Add one code per judge above. Then print judge cards with a QR each."
+          />
+        ) : (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-gray-500">
+                {codes.length} {codes.length === 1 ? "code" : "codes"}
+                {!codesVisible && " · hidden"}
+              </p>
+              <Button
+                variant="outline"
+                className="h-11 sm:h-9"
+                onClick={() => setCodesVisible(!codesVisible)}
+                aria-pressed={codesVisible}
+              >
+                {codesVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {codesVisible ? "Hide codes" : "Show codes"}
+              </Button>
+            </div>
+            <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
+              {codes.map((code, i) => {
+                // Screen readers and tooltips don't read out a hidden code either
+                const name = codesVisible ? code : `judge code ${i + 1}`;
+                return (
+                  <li key={code} className="flex min-w-0 items-center gap-1 py-1 pl-3 pr-1">
+                    {codesVisible ? (
+                      <code className="min-w-0 flex-1 break-all font-code text-base tracking-wider text-gray-900">{code}</code>
+                    ) : (
+                      <span
+                        className="min-w-0 flex-1 font-code text-base tracking-wider text-gray-400"
+                        aria-label={`Judge code ${i + 1}, hidden`}
+                      >
+                        •••••
+                      </span>
+                    )}
+                    <Button
+                      variant="ghost"
+                      className="h-11 shrink-0 px-3 text-candidate-male-700 hover:bg-candidate-male-50 hover:text-candidate-male-800 sm:h-9"
+                      onClick={() => setQrFor(code)}
+                      aria-label={`Show QR for ${name}`}
+                    >
+                      <QrCode className="h-4 w-4" />
+                      QR
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => copyCode(code)}
+                      className="h-11 w-11 shrink-0 text-gray-500 hover:bg-candidate-male-50 hover:text-candidate-male-700 sm:h-9 sm:w-9"
+                      aria-label={`Copy ${name}`}
+                    >
+                      {copied === code ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4" />}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      <Dialog open={!!qrFor} onOpenChange={(o) => !o && setQrFor(null)}>
+        <DialogContent className="max-w-[calc(100vw-2rem)] rounded-lg sm:max-w-sm">
+          <DialogHeader className="text-left">
+            <DialogTitle className="text-base font-semibold text-gray-900">Judge QR</DialogTitle>
+            <DialogDescription>The judge scans this to open the judge page with their code filled in.</DialogDescription>
+          </DialogHeader>
+          {qrFor && (
+            <div className="flex flex-col items-center gap-3">
+              <div className="rounded-lg border border-candidate-male-200 bg-white p-3">
+                <QRCodeSVG value={linkFor(qrFor)} size={240} level="M" marginSize={0} />
+              </div>
+              <p className="break-all text-center font-code text-2xl font-semibold tracking-wider text-gray-900">{qrFor}</p>
+              <p className="w-full break-all text-center text-xs text-gray-500">{linkFor(qrFor)}</p>
+              <Button variant="outline" className="h-11 w-full sm:h-10" onClick={() => copyText(linkFor(qrFor), "Judge link")}>
+                <Copy className="h-4 w-4" />
+                Copy link
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </Panel>
+  );
+}
+
+/**
+ * Print one card per judge code: QR, code, event title, "Scan to start
+ * judging". Same approach as SecretKeyPrintBtn: preview in a dialog, then copy
+ * the preview into a new window and print it.
+ */
+function JudgeCardsPrintBtn({
+  codes,
+  eventTitle,
+  linkFor,
+  disabled,
+}: {
+  codes: string[];
+  eventTitle?: string;
+  linkFor: (code: string) => string;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const printContentRef = useRef<HTMLDivElement>(null);
+
+  const handlePrint = () => {
+    if (!printContentRef.current) return;
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      toast({
+        title: "Couldn't open the print window",
+        description: "Allow pop-ups for this site and try again.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const printContent = printContentRef.current.innerHTML;
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html lang="en">
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Judge cards - Print</title>
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=block" rel="stylesheet">
+          <style>
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+              padding: 16px;
+              background: #fff;
+              color: #000;
+            }
+            .cards {
+              display: grid;
+              grid-template-columns: repeat(2, 1fr);
+              gap: 12px;
+            }
+            .card {
+              border: 1.5px dashed #000;
+              padding: 18px 14px;
+              text-align: center;
+              page-break-inside: avoid;
+              break-inside: avoid;
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              gap: 10px;
+            }
+            .card svg { width: 170px; height: 170px; }
+            .code {
+              /* Atkinson Hyperlegible keeps look-alike characters distinct on paper */
+              font-family: 'Atkinson Hyperlegible', Verdana, sans-serif;
+              font-size: 24px;
+              font-weight: 700;
+              letter-spacing: 1px;
+              word-break: break-all;
+            }
+            .title { font-size: 13px; font-weight: 600; }
+            .hint { font-size: 12px; }
+            @page { margin: 1cm; }
+          </style>
+        </head>
+        <body>
+          <div class="cards">${printContent}</div>
+          <script>
+            window.onload = function() {
+              // Wait for the code font so the printout doesn't fall back to Arial
+              var fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+              var timeout = new Promise(function (resolve) { setTimeout(resolve, 3000); });
+              Promise.race([fontsReady, timeout]).then(function () { window.print(); });
+              window.onafterprint = function() { window.close(); };
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  return (
+    <>
+      <Button variant="outline" className="h-11 sm:h-9" disabled={disabled} onClick={() => setOpen(true)}>
+        <Printer className="h-4 w-4" />
+        Print judge cards
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="flex max-h-[85vh] max-w-[calc(100vw-2rem)] flex-col rounded-lg sm:max-w-3xl">
+          <DialogHeader className="text-left">
+            <DialogTitle className="text-base font-semibold text-gray-900">Judge cards</DialogTitle>
+            <DialogDescription>
+              {codes.length} {codes.length === 1 ? "card" : "cards"}, several to a page. Cut along the dashed lines.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div ref={printContentRef} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {codes.map((code) => (
+                <div
+                  key={code}
+                  className="card flex flex-col items-center gap-2.5 border border-dashed border-gray-900 bg-white p-4 text-center text-black"
+                >
+                  <QRCodeSVG value={linkFor(code)} size={170} level="M" marginSize={0} />
+                  <span className="code break-all font-code text-2xl font-bold tracking-wider">{code}</span>
+                  {eventTitle && <span className="title text-sm font-semibold">{eventTitle}</span>}
+                  <span className="hint text-xs">Scan to start judging</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-end border-t border-gray-200 pt-4">
+            <Button onClick={handlePrint} disabled={codes.length === 0} className="h-11 w-full sm:h-10 sm:w-auto">
+              <Printer className="h-4 w-4" />
+              Print
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

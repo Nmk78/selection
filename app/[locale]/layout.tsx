@@ -1,8 +1,10 @@
 import Nav from "@/components/Nav";
+import Footer from "@/components/Footer";
 import { Toaster } from "@/components/ui/toaster";
 import ConvexClientProvider from "../ConvexClientProvider";
+import PostHogAnalytics from "@/components/site/Analytics";
 import { Metadata } from "next";
-import { Analytics } from "@vercel/analytics/next";
+import VercelAnalytics from "@/components/site/VercelAnalytics";
 import AnnouncementsBanner from "@/components/AnnouncementsBanner";
 import { NextStepProvider } from "nextstepjs";
 import { NextIntlClientProvider } from "next-intl";
@@ -90,7 +92,7 @@ export default async function LocaleLayout({
   const { locale } = await params;
   
   // Validate locale
-  if (!locales.includes(locale as any)) {
+  if (!(locales as readonly string[]).includes(locale)) {
     notFound();
   }
 
@@ -102,14 +104,16 @@ export default async function LocaleLayout({
     <NextIntlClientProvider messages={messages}>
       <LocaleHtmlUpdater />
       <NextStepProvider>
+        <PostHogAnalytics />
         <ConvexClientProvider>
           <Nav />
           <AnnouncementsBanner />
-          {children}
+          <main className="flex w-full flex-1 flex-col">{children}</main>
+          <Footer />
           <Toaster />
         </ConvexClientProvider>
       </NextStepProvider>
-      <Analytics />
+      <VercelAnalytics />
     </NextIntlClientProvider>
   );
 }

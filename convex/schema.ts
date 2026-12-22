@@ -25,6 +25,13 @@ export default defineSchema({
     maleForSecondRound: v.number(),
     femaleForSecondRound: v.number(),
     leaderBoardCandidates: v.number(),
+    // How winners are decided. Missing = "combined" (60% votes + 40% judges),
+    // which keeps the results of events created before this setting existed.
+    scoring: v.optional(v.union(v.literal("combined"), v.literal("judgeOnly"))),
+    // The finalists, fixed when First vote closes (sorted by id, so the order
+    // says nothing about the vote). Missing = worked out live from the votes,
+    // as in rooms from before this field existed. Never sent to the public.
+    finalistIds: v.optional(v.array(v.id("candidates"))),
     round: v.optional(v.union(
       v.literal("preview"),
       v.literal("first"),
@@ -135,4 +142,79 @@ export default defineSchema({
   })
     .index("by_announcementId", ["announcementId"])
     .index("by_announcementId_timestamp", ["announcementId", "timestamp"]),
+
+  // Preset cheers people can pick from (admins add/edit/remove them). Nobody
+  // can type free text, so there's nothing to moderate.
+  cheerPresets: defineTable({
+    text: v.string(),
+    active: v.boolean(),
+    order: v.number(),
+    createdAt: v.number(),
+  }).index("by_order", ["order"]),
+
+  // One reaction per browser per candidate. `browserId` is a random id kept in
+  // the visitor's browser; `ipHash` is a salted hash of their network address,
+  // used only to cap how many reactions one network can add.
+  reactions: defineTable({
+    roomId: v.id("metadata"),
+    candidateId: v.id("candidates"),
+    kind: v.union(
+      v.literal("heart"),
+      v.literal("clap"),
+      v.literal("crown"),
+      v.literal("fire"),
+      v.literal("love")
+    ),
+    browserId: v.string(),
+    ipHash: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_candidate_browser", ["candidateId", "browserId"])
+    .index("by_candidate_ip", ["candidateId", "ipHash"]),
+
+  // Running totals so pages don't count every reaction on each load.
+  reactionTotals: defineTable({
+    roomId: v.id("metadata"),
+    candidateId: v.id("candidates"),
+    kind: v.string(),
+    count: v.number(),
+  })
+    .index("by_candidate_kind", ["candidateId", "kind"])
+    .index("by_room", ["roomId"]),
+
+  // One preset cheer per browser per candidate (same limits as reactions).
+  cheers: defineTable({
+    roomId: v.id("metadata"),
+    candidateId: v.id("candidates"),
+    presetId: v.id("cheerPresets"),
+    browserId: v.string(),
+    ipHash: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_candidate", ["candidateId"])
+    .index("by_candidate_browser", ["candidateId", "browserId"])
+    .index("by_candidate_ip", ["candidateId", "ipHash"])
+    .index("by_presetId", ["presetId"]),
+
+  // Running cheer counts per candidate and preset, kept in step by the cheer
+  // mutation (and preset deletion), so pages never count every cheer.
+  // cheers:backfillCheerTotals rebuilds it from `cheers`.
+  cheerTotals: defineTable({
+    roomId: v.id("metadata"),
+    candidateId: v.id("candidates"),
+    presetId: v.id("cheerPresets"),
+    count: v.number(),
+  })
+    .index("by_candidate_preset", ["candidateId", "presetId"])
+    .index("by_room", ["roomId"])
+    .index("by_preset", ["presetId"]),
+
+  // Global limits on wrong voter keys / judge codes (convex/rateLimit.ts).
+  // One row per limit and shard; `count` misses since `windowStart`.
+  rateLimits: defineTable({
+    name: v.string(),
+    shard: v.number(),
+    windowStart: v.number(),
+    count: v.number(),
+  }).index("by_name_shard", ["name", "shard"]),
 });

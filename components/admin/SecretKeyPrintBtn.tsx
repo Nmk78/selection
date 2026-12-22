@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useRef } from "react";
-import { Printer } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ExternalLink, Loader2, Printer } from "lucide-react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/hooks/use-toast";
 
 interface SecretKeyPrintBtnProps {
   userId: Id<"users"> | undefined | null;
@@ -22,7 +23,6 @@ interface SecretKeyPrintBtnProps {
 
 export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
   const response = useQuery(api.secretKeys.getAll);
-  const printContentRef = useRef<HTMLDivElement>(null);
 
   // Derive codes from response
   const codes = useMemo(() => {
@@ -32,112 +32,59 @@ export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
     return [];
   }, [response]);
 
-  const handlePrint = () => {
-    if (!printContentRef.current) return;
+  const [busy, setBusy] = useState(false);
+  // The last sheet made, kept until the next one replaces it
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
 
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      console.error("Failed to open print window. Please check popup blocker.");
-      return;
+  // Builds an A4 print-and-cut PDF in the browser (lib/keySheetPdf.ts) and
+  // opens the print dialog for it. Nothing is sent anywhere.
+  const handlePrint = async () => {
+    if (codes.length === 0) return;
+    setBusy(true);
+    try {
+      const [{ buildKeySheet }, { imageToJpeg }] = await Promise.all([
+        import("@/lib/keySheetPdf"),
+        import("@/lib/imageToJpeg"),
+      ]);
+      const logo = await imageToJpeg("/logo/android-chrome-512x512.png", 256);
+      const bytes = await buildKeySheet(codes, logo);
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+
+      // A link to the PDF stays in the dialog, so the admin can always open it
+      // with a real tap (phones and Safari block pop-ups opened after awaits)
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+      setPdfUrl(url);
+      setBusy(false);
+
+      // Desktop Chrome, Edge and Firefox print a PDF from a hidden frame.
+      // Phones and Safari don't (they print nothing or the page itself).
+      const ua = navigator.userAgent;
+      const isPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+      const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS/i.test(ua);
+      if (isPhone || isSafari) {
+        toast({ title: "Key sheet ready", description: "Tap Open PDF, then print it from there at 100% (actual size)." });
+        return;
+      }
+      document.getElementById("key-sheet-print")?.remove();
+      const frame = document.createElement("iframe");
+      frame.id = "key-sheet-print";
+      frame.title = "Key sheet";
+      frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+      frame.src = url;
+      frame.onload = () => {
+        try {
+          frame.contentWindow?.focus();
+          frame.contentWindow?.print();
+        } catch {
+          toast({ title: "Couldn't open the print dialog", description: "Use Open PDF and print from there." });
+        }
+      };
+      document.body.appendChild(frame);
+    } catch (err) {
+      console.error("Key sheet failed", err);
+      setBusy(false);
+      toast({ title: "Couldn't make the key sheet", description: "Try again. If it keeps failing, reload the page.", variant: "destructive" });
     }
-
-    const printContent = printContentRef.current.innerHTML;
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html lang="en">
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Secret Keys - Print</title>
-          <style>
-            * {
-              margin: 0;
-              padding: 0;
-              box-sizing: border-box;
-            }
-            body {
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-              padding: 20px;
-              background: white;
-            }
-            .print-header {
-              text-align: center;
-              margin-bottom: 20px;
-              padding-bottom: 10px;
-              border-bottom: 2px solid #007acc;
-            }
-            .print-header h1 {
-              font-size: 24px;
-              color: #007acc;
-              margin-bottom: 8px;
-            }
-            .print-header p {
-              color: #666;
-              font-size: 14px;
-            }
-            .printable-content {
-              display: grid;
-              grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-              gap: 16px;
-              page-break-inside: avoid;
-            }
-            .printable-content > div {
-              border: 3px solid #007acc;
-              border-style: double;
-              padding: 20px;
-              text-align: center;
-              background: white;
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-            .printable-content > div > span {
-              font-size: 20px;
-              font-weight: bold;
-              color: #007acc;
-              letter-spacing: 1px;
-              display: block;
-            }
-            @media print {
-              body {
-                padding: 10px;
-              }
-              .print-header {
-                margin-bottom: 15px;
-              }
-              .printable-content {
-                gap: 12px;
-              }
-              .printable-content > div {
-                padding: 16px;
-              }
-            }
-            @page {
-              margin: 1cm;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="print-header">
-            <h1>Secret Keys</h1>
-            <p>Total: ${codes.length} keys</p>
-          </div>
-          <div class="printable-content">
-            ${printContent}
-          </div>
-          <script>
-            window.onload = function() {
-              window.print();
-              window.onafterprint = function() {
-                window.close();
-              };
-            };
-          </script>
-        </body>
-      </html>
-    `);
-
-    printWindow.document.close();
   };
 
   if (!userId) {
@@ -147,9 +94,8 @@ export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
   // Show loading state while fetching data
   if (response === undefined) {
     return (
-      <div className="mb-4 flex items-center gap-2">
-        <Skeleton className="h-6 w-12" />
-        <Skeleton className="h-10 w-10 rounded-md" />
+      <div className="flex items-center gap-2">
+        <Skeleton className="h-10 w-28 rounded-md bg-gray-100" />
       </div>
     );
   }
@@ -157,8 +103,8 @@ export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
   // Show error state if query failed
   if (response && !response.success) {
     return (
-      <div className="mb-4 flex items-center gap-2 text-sm text-red-600">
-        <span>Error loading keys: {response.message || "Unknown error"}</span>
+      <div className="flex items-center gap-2 text-sm text-red-600">
+        <span>{response.message || "Couldn't load keys."}</span>
       </div>
     );
   }
@@ -166,62 +112,66 @@ export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
   const hasCodes = codes.length > 0;
 
   return (
-    <div className="mb-4 flex items-center gap-3">
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-medium text-muted-foreground">
-          {codes.length} {codes.length === 1 ? "key" : "keys"}
-        </span>
-      </div>
+    <div className="flex items-center gap-3">
       <Dialog>
         <DialogTrigger asChild>
           <Button
-            variant="outline"
-            size="icon"
+            className="h-11 sm:h-9"
             disabled={!hasCodes}
-            aria-label="Print secret keys"
-            title={hasCodes ? "Print secret keys" : "No keys to print"}
+            title={hasCodes ? "Print voter keys" : "No keys to print yet"}
           >
             <Printer className="h-4 w-4" />
+            Print {codes.length} {codes.length === 1 ? "key" : "keys"}
           </Button>
         </DialogTrigger>
-        <DialogContent className="max-w-4xl max-h-[85vh] flex flex-col">
+        <DialogContent className="flex max-h-[85vh] max-w-[calc(100vw-2rem)] flex-col rounded-lg sm:max-w-4xl">
           <DialogHeader>
-            <DialogTitle>Secret Keys</DialogTitle>
+            <DialogTitle className="text-base font-semibold text-gray-900">Secret Keys</DialogTitle>
             <DialogDescription>
-              Preview and print {codes.length} secret {codes.length === 1 ? "key" : "keys"}
+              {codes.length} {codes.length === 1 ? "key" : "keys"} on A4, 1 × 0.5 inch each, ready to cut. Print at 100% (actual size).
             </DialogDescription>
           </DialogHeader>
           <div className="flex-1 overflow-y-auto min-h-0">
             {hasCodes ? (
               <div
-                ref={printContentRef}
-                className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"
+                className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5"
               >
                 {codes.map((code) => (
                   <div
                     key={code}
-                    className="border-4 border-blue-600 border-double p-4 text-center bg-white"
+                    className="rounded-md border border-gray-200 bg-white p-3 text-center sm:p-4"
                   >
-                    <span className="text-lg font-bold text-blue-600">
+                    <span className="break-all font-code text-lg font-semibold tracking-wider text-gray-900">
                       {code}
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="text-center py-8 text-muted-foreground">
+              <div className="py-8 text-center text-sm text-gray-500">
                 <p>No secret keys available to print.</p>
               </div>
             )}
           </div>
-          <div className="flex justify-end gap-2 pt-4 border-t">
+          <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-4 sm:flex-row sm:items-center sm:justify-end">
+            {pdfUrl && (
+              <a
+                href={pdfUrl}
+                target="_blank"
+                rel="noopener"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:h-9"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Open PDF
+              </a>
+            )}
             <Button
               onClick={handlePrint}
-              disabled={!hasCodes}
-              className="gap-2"
+              disabled={!hasCodes || busy}
+              className="h-11 w-full sm:h-9 sm:w-auto"
             >
-              <Printer className="h-4 w-4" />
-              Print
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+              {busy ? "Preparing…" : "Print"}
             </Button>
           </div>
         </DialogContent>

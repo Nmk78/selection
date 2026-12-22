@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import HomeContent from "../HomeContent";
 import { getTranslations } from "next-intl/server";
+import { jsonLd as toJsonLd } from "@/lib/jsonLd";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -60,7 +61,7 @@ export default function Home() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLd) }}
       />
       <HomeContent />
     </>

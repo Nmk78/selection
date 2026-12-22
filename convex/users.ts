@@ -1,4 +1,4 @@
-import { query, mutation } from "./_generated/server";
+import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { auth } from "./auth";
 
@@ -7,7 +7,6 @@ export const current = query({
   args: {},
   handler: async (ctx) => {
     const userId = await auth.getUserId(ctx);
-    console.log("🚀 ~ userId:", userId)
     if (!userId) {
       return null;
     }
@@ -28,10 +27,15 @@ export const isAdmin = query({
   },
 });
 
-// Get user by ID
+// Get user by ID (admin only: user records include email addresses)
 export const getById = query({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }) => {
+    const callerId = await auth.getUserId(ctx);
+    const caller = callerId ? await ctx.db.get(callerId) : null;
+    if (caller?.role !== "admin") {
+      return null;
+    }
     return await ctx.db.get(userId);
   },
 });
@@ -144,8 +148,11 @@ export const hasUsers = query({
   },
 });
 
-// Create first admin invite (only if no users exist)
-export const createFirstAdminInvite = mutation({
+// Create first admin invite (only if no users exist).
+// Internal so nobody on the internet can claim admin on an empty database. Run it from
+// the Convex dashboard (Functions > users:createFirstAdminInvite) or with
+// `npx convex run users:createFirstAdminInvite '{"email":"you@example.com"}'`.
+export const createFirstAdminInvite = internalMutation({
   args: { email: v.string() },
   handler: async (ctx, { email }) => {
     // Check if any users exist

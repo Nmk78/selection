@@ -6,16 +6,19 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/use-toast";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { Plus, Minus, BadgeInfo, Loader2, Save, X } from "lucide-react";
+import { Plus, Minus, Info, Loader2 } from "lucide-react";
 import {
   TooltipProvider,
   Tooltip,
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { ErrorNote, serverMessage } from "./shared";
+import { isJudging, isStudentVoting } from "@/convex/rounds";
 
 interface NumberInputWithControlsProps {
   id: string;
@@ -42,13 +45,14 @@ function NumberInputWithControls({
   onChange,
   minValue = 2,
   disabled = false,
-}: NumberInputWithControlsProps) {
+  labelClassName,
+}: NumberInputWithControlsProps & { labelClassName?: string }) {
   const increment = () => onChange(Math.max(minValue, value + 1));
   const decrement = () => onChange(Math.max(minValue, value - 1));
 
   return (
     <div className="space-y-2">
-      <Label htmlFor={id} className="text-sm font-medium">
+      <Label htmlFor={id} className={cn("text-sm font-normal text-gray-500", labelClassName)}>
         {label}
       </Label>
       <div className="flex items-center gap-2">
@@ -58,7 +62,8 @@ function NumberInputWithControls({
           size="icon"
           onClick={decrement}
           disabled={disabled || value <= minValue}
-          className="h-9 w-9"
+          className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
+          aria-label={`Decrease ${label}`}
         >
           <Minus className="h-4 w-4" />
         </Button>
@@ -69,7 +74,7 @@ function NumberInputWithControls({
           value={value}
           readOnly
           disabled={disabled}
-          className="w-20 text-center"
+          className="h-11 w-16 border-gray-200 text-center tabular-nums sm:h-9"
         />
         <Button
           type="button"
@@ -77,7 +82,8 @@ function NumberInputWithControls({
           size="icon"
           onClick={increment}
           disabled={disabled}
-          className="h-9 w-9"
+          className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
+          aria-label={`Increase ${label}`}
         >
           <Plus className="h-4 w-4" />
         </Button>
@@ -100,6 +106,8 @@ export default function MetadataForm({
   const [femaleForSecondRound, setFemaleForSecondRound] = useState(5);
   const [candidatesForLeaderboard, setCandidatesForLeaderboard] = useState(5);
 
+  const [error, setError] = useState<string | null>(null);
+  const activeRoom = useQuery(api.metadata.getActive);
   const createMetadata = useMutation(api.metadata.create);
   const editMetadata = useMutation(api.metadata.edit);
 
@@ -116,6 +124,7 @@ export default function MetadataForm({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setError(null);
     setIsPending(true);
 
     try {
@@ -132,7 +141,7 @@ export default function MetadataForm({
 
         toast({
           title: "Success",
-          description: "Room updated successfully.",
+          description: "Event updated.",
         });
       } else {
         // Creating new metadata
@@ -146,29 +155,52 @@ export default function MetadataForm({
 
         toast({
           title: "Success",
-          description: "Room created successfully.",
+          description: "Event created and live.",
         });
       }
       closeModal();
     } catch (error) {
-      toast({
-        title: "Error",
-        description:
-          error instanceof Error
-            ? error.message
-            : "Failed to save room. Please try again.",
-        variant: "destructive",
-      });
+      setError(serverMessage(error, "Couldn't save the event. Try again."));
     } finally {
       setIsPending(false);
     }
   };
 
+  const infoTip = (text: string) => (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="absolute right-3 top-3 cursor-help rounded-md p-1 text-gray-400 transition-colors hover:text-gray-700"
+            aria-label={text}
+          >
+            <Info className="h-4 w-4" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-xs">
+          <p className="text-sm">{text}</p>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl mx-auto">
+    <form onSubmit={handleSubmit} className="mx-auto max-w-2xl space-y-6">
+      {!initialData && activeRoom && (
+        <p className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+          The new event goes live straight away. &ldquo;{activeRoom.title}&rdquo; moves to the archive
+          {isStudentVoting(activeRoom.round)
+            ? " and its First vote is closed"
+            : isJudging(activeRoom.round)
+              ? " and its Second vote is closed"
+              : ""}
+          .
+        </p>
+      )}
       <div className="space-y-2">
-        <Label htmlFor="title" className="text-sm font-medium">
-          Title <span className="text-red-500">*</span>
+        <Label htmlFor="title" className="text-sm font-normal text-gray-500">
+          Title <span className="text-gray-400">*</span>
         </Label>
         <Input
           id="title"
@@ -178,45 +210,32 @@ export default function MetadataForm({
           onChange={(e) => setTitle(e.target.value)}
           required
           disabled={isPending}
-          placeholder="Enter room title"
-          className="w-full"
+          placeholder="e.g. PU Selection 2026"
+          className="h-11 w-full border-gray-200 sm:h-10"
         />
       </div>
 
-      <div className="grid grid-cols-3 gap-4 p-4 bg-gray-50 rounded-lg border">
+      <div className="relative grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 pr-12 sm:grid-cols-2">
         <NumberInputWithControls
           id="maleForSecondRound"
-          label="Male Count"
+          label="Male finalists"
+          labelClassName="font-medium text-candidate-male-700"
           value={maleForSecondRound}
           onChange={setMaleForSecondRound}
           disabled={isPending}
         />
         <NumberInputWithControls
           id="femaleForSecondRound"
-          label="Female Count"
+          label="Female finalists"
+          labelClassName="font-medium text-candidate-female-700"
           value={femaleForSecondRound}
           onChange={setFemaleForSecondRound}
           disabled={isPending}
         />
-        <div className="flex items-end">
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="cursor-help">
-                  <BadgeInfo className="w-6 h-6 text-blue-600" />
-                </div>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs">
-                <p className="text-sm">
-                  Number of candidates to advance to the second round
-                </p>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        </div>
+        {infoTip("How many candidates per category reach the judging round (top by student votes)")}
       </div>
 
-      <div className="grid grid-cols-3 gap-4 p-4 bg-gray-50 rounded-lg border">
+      <div className="relative rounded-lg border border-gray-200 p-4 pr-12">
         <NumberInputWithControls
           id="leaderboardCandidate"
           label="Leaderboard Top"
@@ -225,27 +244,12 @@ export default function MetadataForm({
           minValue={1}
           disabled={isPending}
         />
-        <div className="col-span-2 flex items-end">
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="cursor-help">
-                  <BadgeInfo className="w-6 h-6 text-blue-600" />
-                </div>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs">
-                <p className="text-sm">
-                  Number of top candidates to display on the leaderboard
-                </p>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        </div>
+        {infoTip("Number of top candidates to display on the leaderboard")}
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="description" className="text-sm font-medium">
-          Description <span className="text-red-500">*</span>
+        <Label htmlFor="description" className="text-sm font-normal text-gray-500">
+          Description <span className="text-gray-400">*</span>
         </Label>
         <Textarea
           id="description"
@@ -255,38 +259,35 @@ export default function MetadataForm({
           onChange={(e) => setDescription(e.target.value)}
           required
           disabled={isPending}
-          placeholder="Enter room description"
-          className="w-full resize-none"
+          placeholder="A short line about the event, shown on the site"
+          className="w-full resize-none border-gray-200"
         />
       </div>
 
-      <div className="flex gap-3 pt-4 border-t">
-        <Button
-          type="submit"
-          disabled={isPending}
-          className="flex-1 sm:flex-none sm:min-w-[140px]"
-        >
-          {isPending ? (
-            <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              Saving...
-            </>
-          ) : (
-            <>
-              <Save className="w-4 h-4 mr-2" />
-              {initialData ? "Update Room" : "Create Room"}
-            </>
-          )}
-        </Button>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-4 sm:flex-row sm:justify-end">
         <Button
           type="button"
           variant="outline"
           onClick={closeModal}
           disabled={isPending}
-          className="flex-1 sm:flex-none sm:min-w-[100px]"
+          className="h-11 sm:h-10 sm:min-w-[100px]"
         >
-          <X className="w-4 h-4 mr-2" />
           Cancel
+        </Button>
+        <Button
+          type="submit"
+          disabled={isPending}
+          className="h-11 sm:h-10 sm:min-w-[140px]"
+        >
+          {isPending ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Saving...
+            </>
+          ) : (
+            <>{initialData ? "Save event" : "Create event"}</>
+          )}
         </Button>
       </div>
     </form>

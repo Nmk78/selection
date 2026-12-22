@@ -8,8 +8,10 @@ import type {
   ToastProps,
 } from "@/components/ui/toast"
 
-const TOAST_LIMIT = 1
-const TOAST_REMOVE_DELAY = 1000000
+// Up to 3 at once, newest first, so a quick second message doesn't wipe the first
+const TOAST_LIMIT = 3
+// How long a dismissed toast stays mounted for its exit animation
+const TOAST_REMOVE_DELAY = 1000
 
 type ToasterToast = ToastProps & {
   id: string

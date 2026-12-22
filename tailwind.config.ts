@@ -254,9 +254,13 @@ export default {
         },
       },
       fontFamily: {
+        // Default text: Geist for Latin, Noto Sans Myanmar for Burmese
+        sans: ["var(--font-geist-sans)", "var(--font-myanmar)", "system-ui", "sans-serif"],
         quindelia: "var(--font-quindelia), serif",
         geistMono: "var(--font-geist-mono), monospace",
         geistSans: "var(--font-geist-sans), sans-serif",
+        // Voter keys and judge codes: clear, distinct characters
+        code: "var(--font-code), Verdana, sans-serif",
       },
       animation: {
         glare: "glare 4s infinite",

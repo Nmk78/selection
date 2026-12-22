@@ -1,14 +1,113 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { MutationCtx, mutation, query } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { generateSlug } from "./help";
+import { getJudgeShortlist, judgingStarted, publicRoom, requireAdmin } from "./authz";
+import { ROUNDS, Round, StoredRound, isJudging, isStudentVoting, normalizeRound } from "./rounds";
+
+// Every round value a client may send: the 7 timeline steps, plus the names an
+// earlier dev build used ("closed", "voting", "judge") so old clients don't
+// crash. Whatever comes in is stored as one of the 7 steps.
+const roundArg = v.union(
+  v.literal("preview"),
+  v.literal("first"),
+  v.literal("firstVotingClosed"),
+  v.literal("secondPreview"),
+  v.literal("second"),
+  v.literal("secondVotingClosed"),
+  v.literal("result"),
+  v.literal("closed"),
+  v.literal("voting"),
+  v.literal("judge")
+);
+
+// An open vote (First vote / Second vote) drops to its "closed" step, so an
+// event that leaves the live slot, or comes back to it, never has voting open.
+// Returns null when nothing is open.
+function closedStep(round?: StoredRound | null): Round | null {
+  if (isStudentVoting(round)) return "firstVotingClosed";
+  if (isJudging(round)) return "secondVotingClosed";
+  return null;
+}
+
+const FIRST = ROUNDS.indexOf("first");
+
+export const LOCKED_BACK_TO_FIRST =
+  "Judges have already rated with their codes, so the finalists are fixed. The event can't go back to First vote.";
+export const LOCKED_FINALIST_COUNT =
+  "Judges have already rated with their codes, so the number of finalists can't change.";
+
+/**
+ * The fields to patch when `room` moves to `to`:
+ * - to First close (from First vote or earlier): fix the finalists on the room;
+ * - to Second preview / Second vote with none fixed yet: fix them then;
+ * - back to First vote or earlier: clear them (refused once a judge has rated).
+ * Throws with an admin-readable message when the move isn't allowed.
+ */
+async function roundChange(
+  ctx: MutationCtx,
+  room: Doc<"metadata">,
+  to: Round
+): Promise<{ round: Round; finalistIds?: Id<"candidates">[] | undefined }> {
+  const from = ROUNDS.indexOf(normalizeRound(room.round));
+  const target = ROUNDS.indexOf(to);
+
+  if (target <= FIRST) {
+    if (from > FIRST && (await judgingStarted(ctx, room._id))) {
+      throw new Error(LOCKED_BACK_TO_FIRST);
+    }
+    return room.finalistIds !== undefined ? { round: to, finalistIds: undefined } : { round: to };
+  }
+
+  const fixNow =
+    (to === "firstVotingClosed" && from <= FIRST) ||
+    ((to === "firstVotingClosed" || to === "secondPreview" || to === "second") && !room.finalistIds);
+  if (fixNow) {
+    // Worked out live (the room has none fixed, or is coming from First vote)
+    const { topMales, topFemales } = await getJudgeShortlist(ctx, { ...room, finalistIds: undefined });
+    const ids = [...topMales, ...topFemales].map((c) => c._id).sort();
+    return { round: to, finalistIds: ids };
+  }
+  return { round: to };
+}
+
+// Closes an open vote on a room leaving (or coming back to) the live slot
+async function closeOpenRound(ctx: MutationCtx, room: Doc<"metadata">) {
+  const closed = closedStep(room.round);
+  return closed ? await roundChange(ctx, room, closed) : {};
+}
+
+/** Finalists per category: a whole number from 1 up to the number of candidates in it (at least 1). */
+async function checkFinalistCount(
+  ctx: MutationCtx,
+  roomId: Id<"metadata"> | null,
+  gender: "male" | "female",
+  value: number
+) {
+  const label = gender === "male" ? "Male finalists" : "Female finalists";
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`${label} must be a whole number, at least 1.`);
+  }
+  // A new event has no candidates yet; keep it to a sane number
+  let max = 100;
+  if (roomId) {
+    const inCategory = await ctx.db
+      .query("candidates")
+      .withIndex("by_roomId_gender", (q) => q.eq("roomId", roomId).eq("gender", gender))
+      .collect();
+    max = Math.max(1, inCategory.length);
+  }
+  if (value > max) {
+    throw new Error(`${label} can be at most ${max}${roomId ? ` (the number of ${gender} candidates)` : ""}.`);
+  }
+}
 
 // Get all metadata ordered by updatedAt
 export const getAll = query({
   args: {},
   handler: async (ctx) => {
     const metadata = await ctx.db.query("metadata").order("desc").collect();
-    return metadata;
+    return metadata.map(publicRoom);
   },
 });
 
@@ -20,7 +119,7 @@ export const getActive = query({
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
       .first();
-    return activeMetadata;
+    return activeMetadata ? publicRoom(activeMetadata) : null;
   },
 });
 
@@ -28,7 +127,8 @@ export const getActive = query({
 export const getById = query({
   args: { id: v.id("metadata") },
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.id);
+    const room = await ctx.db.get(args.id);
+    return room ? publicRoom(room) : null;
   },
 });
 
@@ -36,10 +136,11 @@ export const getById = query({
 export const getBySlug = query({
   args: { slug: v.string() },
   handler: async (ctx, args) => {
-    return await ctx.db
+    const room = await ctx.db
       .query("metadata")
       .withIndex("by_slug", (q) => q.eq("slug", args.slug))
       .first();
+    return room ? publicRoom(room) : null;
   },
 });
 
@@ -48,7 +149,7 @@ export const getArchived = query({
   args: {},
   handler: async (ctx) => {
     const allMetadata = await ctx.db.query("metadata").collect();
-    return allMetadata.filter((m) => !m.active);
+    return allMetadata.filter((m) => !m.active).map(publicRoom);
   },
 });
 
@@ -62,18 +163,26 @@ export const create = mutation({
     leaderBoardCandidates: v.number(),
   },
   handler: async (ctx, args) => {
-    // Deactivate all existing active metadata
+    await requireAdmin(ctx);
+    await checkFinalistCount(ctx, null, "male", args.maleForSecondRound);
+    await checkFinalistCount(ctx, null, "female", args.femaleForSecondRound);
+    // Deactivate all existing active metadata. If voting or judging was still open,
+    // close it so an old room can't come back with voting open.
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
       .collect();
 
     for (const meta of activeMetadata) {
-      await ctx.db.patch(meta._id, { active: false, updatedAt: Date.now() });
+      await ctx.db.patch(meta._id, {
+        active: false,
+        ...(await closeOpenRound(ctx, meta)),
+        updatedAt: Date.now(),
+      });
     }
 
     // Generate a unique slug
-    const baseSlug = generateSlug(args.title);
+    const baseSlug = generateSlug(args.title) || "room";
     let slug = baseSlug;
     let counter = 1;
 
@@ -94,7 +203,9 @@ export const create = mutation({
       femaleForSecondRound: args.femaleForSecondRound,
       leaderBoardCandidates: args.leaderBoardCandidates,
       active: true,
-      round: "closed",
+      round: "preview",
+      // New events: students pick the finalists, judges alone decide the winners
+      scoring: "judgeOnly",
       createdAt: now,
       updatedAt: now,
     });
@@ -111,18 +222,27 @@ export const edit = mutation({
     maleForSecondRound: v.optional(v.number()),
     femaleForSecondRound: v.optional(v.number()),
     leaderBoardCandidates: v.optional(v.number()),
-    round: v.optional(
-      v.union(
-        v.literal("closed"),
-        v.literal("voting"),
-        v.literal("judge")
-      )
-    ),
+    round: v.optional(roundArg),
   },
 
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Metadata not found");
+
+    // Finalist counts: checked when they change. Once a judge has rated they're locked.
+    const countChanges = (
+      [
+        ["male", args.maleForSecondRound, existing.maleForSecondRound],
+        ["female", args.femaleForSecondRound, existing.femaleForSecondRound],
+      ] as const
+    ).filter(([, next, current]) => next !== undefined && next !== current);
+    if (countChanges.length > 0 && (await judgingStarted(ctx, args.id))) {
+      throw new Error(LOCKED_FINALIST_COUNT);
+    }
+    for (const [gender, next] of countChanges) {
+      await checkFinalistCount(ctx, args.id, gender, next!);
+    }
 
     const updateData: {
       _id: Id<"metadata">;
@@ -134,13 +254,8 @@ export const edit = mutation({
       description?: string;
       maleForSecondRound?: number;
       femaleForSecondRound?: number;
-      round?:
-      "preview" | "first" | "firstVotingClosed" | "secondPreview" | "second" | "secondVotingClosed" | "result" | "closed" | "voting" | "judge"
-        
-      
-      | "closed"
-        | "voting"
-        | "judge";
+      round?: Round;
+      finalistIds?: Id<"candidates">[] | undefined;
       createdAt?: number;
       updatedAt?: number;
     } = {
@@ -151,7 +266,7 @@ export const edit = mutation({
     if (args.title !== undefined) {
       updateData.title = args.title;
       // Regenerate slug if title changes
-      const baseSlug = generateSlug(args.title);
+      const baseSlug = generateSlug(args.title) || "room";
       let slug = baseSlug;
       let counter = 1;
       const allMetadata = await ctx.db.query("metadata").collect();
@@ -169,7 +284,11 @@ export const edit = mutation({
       updateData.femaleForSecondRound = args.femaleForSecondRound;
     if (args.leaderBoardCandidates !== undefined)
       updateData.leaderBoardCandidates = args.leaderBoardCandidates;
-    if (args.round !== undefined) updateData.round = args.round as Doc<"metadata">["round"];
+    if (args.round !== undefined && normalizeRound(args.round) !== normalizeRound(existing.round)) {
+      // Uses the new counts, so a count changed in the same edit is respected
+      const room = { ...existing, ...updateData, round: existing.round };
+      Object.assign(updateData, await roundChange(ctx, room, normalizeRound(args.round)));
+    }
 
     await ctx.db.patch(args.id, updateData);
 
@@ -181,18 +300,32 @@ export const edit = mutation({
 export const setActive = mutation({
   args: { id: v.id("metadata") },
   handler: async (ctx, args) => {
-    // Deactivate all existing active metadata
+    await requireAdmin(ctx);
+    const target = await ctx.db.get(args.id);
+    if (!target) throw new Error("Metadata not found");
+
+    // Deactivate all other active rooms, closing any open voting or judging
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
       .collect();
 
     for (const meta of activeMetadata) {
-      await ctx.db.patch(meta._id, { active: false, updatedAt: Date.now() });
+      if (meta._id === args.id) continue;
+      await ctx.db.patch(meta._id, {
+        active: false,
+        ...(await closeOpenRound(ctx, meta)),
+        updatedAt: Date.now(),
+      });
     }
 
-    // Activate the specified metadata
-    await ctx.db.patch(args.id, { active: true, updatedAt: Date.now() });
+    // Activate the chosen room. If it was left with voting or judging open, close it:
+    // the admin opens it again on purpose from the round timeline.
+    await ctx.db.patch(args.id, {
+      active: true,
+      ...(!target.active ? await closeOpenRound(ctx, target) : {}),
+      updatedAt: Date.now(),
+    });
 
     return await ctx.db.get(args.id);
   },
@@ -202,15 +335,14 @@ export const setActive = mutation({
 export const updateRound = mutation({
   args: {
     id: v.id("metadata"),
-    round: v.union(
-      v.literal("closed"),
-      v.literal("voting"),
-      v.literal("judge"),
-      v.literal("result")
-    ),
+    round: roundArg,
   },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.id, { round: args.round, updatedAt: Date.now() });
+    await requireAdmin(ctx);
+    const room = await ctx.db.get(args.id);
+    if (!room) throw new Error("Metadata not found");
+    const patch = await roundChange(ctx, room, normalizeRound(args.round));
+    await ctx.db.patch(args.id, { ...patch, updatedAt: Date.now() });
     return await ctx.db.get(args.id);
   },
 });
@@ -221,6 +353,6 @@ export const getCurrentRound = query({
   handler: async (ctx) => {
     const currentRound = await ctx.db.query("metadata").withIndex("by_active", (q) => q.eq("active", true)).first();
     if (!currentRound) throw new Error("No active metadata found");
-    return currentRound.round;
+    return normalizeRound(currentRound.round);
   },
 });

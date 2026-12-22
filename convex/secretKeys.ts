@@ -1,60 +1,45 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { Id } from "./_generated/dataModel";
+import { findJudgeKey, getActiveRoom, getAdminUserId, requireAdmin } from "./authz";
+import { normalizeKey, takeTurn } from "./rateLimit";
+import { ROUNDS, normalizeRound } from "./rounds";
 
-// Insert multiple secret keys
-export const insertMany = mutation({
-  args: {
-    userId: v.id("users"),
-    keys: v.array(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+// Voter keys: 5 characters from a 31-character alphabet (about 28.6 million
+// combinations), picked with crypto randomness. Short enough to fit a
+// 1 × 0.5 inch printed slip and to type quickly.
+const KEY_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
+const KEY_LENGTH = 5;
 
-    if (!activeMetadata) {
-      return { success: false, message: "No active room!" };
-    }
-
-    let insertedCount = 0;
-    for (const key of args.keys) {
-      const normalizedKey = key.toLowerCase().trim();
-
-      // Check if key already exists for this room
-      const existing = await ctx.db
-        .query("secretKeys")
-        .withIndex("by_secretKey_roomId", (q) =>
-          q.eq("secretKey", normalizedKey).eq("roomId", activeMetadata._id)
-        )
-        .first();
-
-      if (!existing) {
-        await ctx.db.insert("secretKeys", {
-          adminId: args.userId,
-          roomId: activeMetadata._id,
-          secretKey: normalizedKey,
-          firstRoundMale: false,
-          firstRoundFemale: false,
-          secondRoundMale: false,
-          secondRoundFemale: false,
-        });
-        insertedCount++;
+function randomCode(length: number): string {
+  // Rejection sampling keeps every character equally likely.
+  const limit = 256 - (256 % KEY_ALPHABET.length);
+  let key = "";
+  while (key.length < length) {
+    const bytes = new Uint8Array(length * 2);
+    crypto.getRandomValues(bytes);
+    for (const b of bytes) {
+      if (b < limit && key.length < length) {
+        key += KEY_ALPHABET[b % KEY_ALPHABET.length];
       }
     }
+  }
+  return key;
+}
 
-    return {
-      success: true,
-      message: `${insertedCount} secret keys inserted successfully.`,
-    };
-  },
-});
+const randomKey = () => randomCode(KEY_LENGTH);
+
+// Judge codes: 10 characters from the same alphabet (about 8 × 10^14
+// combinations). Codes typed by an admin must be at least this long too.
+// Shorter codes already in older rooms keep working for those rooms.
+export const JUDGE_CODE_LENGTH = 10;
 
 // Get all secret keys for active room
 export const getAll = query({
   args: {},
   handler: async (ctx) => {
+    if (!(await getAdminUserId(ctx))) {
+      return { success: false, data: [], message: "Admins only." };
+    }
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
@@ -80,6 +65,9 @@ export const getAll = query({
 export const getAllWithUsage = query({
   args: {},
   handler: async (ctx) => {
+    if (!(await getAdminUserId(ctx))) {
+      return { success: false, data: [], message: "Admins only." };
+    }
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
@@ -108,78 +96,81 @@ export const getAllWithUsage = query({
   },
 });
 
-// Validate a secret key
-export const validate = query({
+// Check a voter key: which of its two votes are still unused.
+// A mutation, not a query, so wrong keys can be counted (see rateLimit.ts).
+// Answers only once First vote has opened; before that nobody needs it.
+export const check = mutation({
   args: { key: v.string() },
   handler: async (ctx, args) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
+    const room = await getActiveRoom(ctx);
+    if (!room) return { status: "noRoom" as const };
+    if (normalizeRound(room.round) === "preview") return { status: "notOpen" as const };
+
+    const key = normalizeKey(args.key);
+    if (!key) return { status: "notFound" as const };
+
+    // Busy is decided before the lookup, so it says nothing about this key
+    const turn = await takeTurn(ctx, "voterKeys");
+    if (turn.busy) return { status: "busy" as const, retryAfterMs: turn.retryAfterMs };
+
+    const record = await ctx.db
+      .query("secretKeys")
+      .withIndex("by_secretKey_roomId", (q) => q.eq("secretKey", key).eq("roomId", room._id))
       .first();
 
-    if (!activeMetadata) {
-      return { isValid: false };
-    }
-
-    const normalizedKey = args.key.toLowerCase().trim();
-
-    const secretKeyRecords = await ctx.db
-      .query("secretKeys")
-      .withIndex("by_secretKey", (q) => q.eq("secretKey", normalizedKey))
-      .collect();
-
-    const secretKeyRecord = secretKeyRecords.find(
-      (k) => k.roomId === activeMetadata._id
-    );
-
-    if (!secretKeyRecord) {
-      return { isValid: false };
+    if (!record) {
+      await turn.miss();
+      return { status: "notFound" as const };
     }
 
     return {
-      isValid: true,
-      maleVoteFirstRound: secretKeyRecord.firstRoundMale,
-      femaleVoteFirstRound: secretKeyRecord.firstRoundFemale,
-      maleVoteSecondRound: secretKeyRecord.secondRoundMale,
-      femaleVoteSecondRound: secretKeyRecord.secondRoundFemale,
+      status: "valid" as const,
+      maleVoteFirstRound: record.firstRoundMale,
+      femaleVoteFirstRound: record.firstRoundFemale,
     };
   },
 });
 
-// Add special secret key
+// Add a judge code to the live event. With no code given (the admin page),
+// the server makes a random 10-character one. A typed code must be at least
+// 10 characters.
 export const addSpecialKey = mutation({
   args: {
-    userId: v.id("users"),
-    specialSecretKey: v.string(),
+    // Ignored: the signed-in admin is recorded instead. Kept so older clients still work.
+    userId: v.optional(v.id("users")),
+    specialSecretKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+    const adminId = await requireAdmin(ctx);
+    const activeMetadata = await getActiveRoom(ctx);
 
     if (!activeMetadata) {
       throw new Error("No active room!");
     }
 
-    const normalizedKey = args.specialSecretKey.toLowerCase().trim();
-
-    // Check if key already exists
-    const existing = await ctx.db
-      .query("specialSecretKeys")
-      .withIndex("by_specialSecretKey_roomId", (q) =>
-        q.eq("specialSecretKey", normalizedKey).eq("roomId", activeMetadata._id)
-      )
-      .first();
-
-    if (existing) {
-      throw new Error("This secret key already exists");
+    let code: string;
+    if (args.specialSecretKey !== undefined && normalizeKey(args.specialSecretKey) !== "") {
+      code = normalizeKey(args.specialSecretKey);
+      if (code.length < JUDGE_CODE_LENGTH) {
+        throw new Error(`A judge code must be at least ${JUDGE_CODE_LENGTH} characters. Leave it empty to get a random one.`);
+      }
+      // Case-insensitive, to catch older capitalised codes
+      if (await findJudgeKey(ctx, activeMetadata._id, code)) {
+        throw new Error("This judge code already exists");
+      }
+    } else {
+      let attempts = 0;
+      do {
+        code = randomCode(JUDGE_CODE_LENGTH);
+        attempts++;
+      } while ((await findJudgeKey(ctx, activeMetadata._id, code)) && attempts < 10);
+      if (attempts >= 10) throw new Error("Couldn't make a new judge code. Try again.");
     }
 
     const id = await ctx.db.insert("specialSecretKeys", {
-      adminId: args.userId,
+      adminId,
       roomId: activeMetadata._id,
-      specialSecretKey: normalizedKey,
+      specialSecretKey: code,
       used: false,
       ratings: [],
     });
@@ -192,6 +183,9 @@ export const addSpecialKey = mutation({
 export const getAllSpecial = query({
   args: {},
   handler: async (ctx) => {
+    if (!(await getAdminUserId(ctx))) {
+      return { success: false, data: [], message: "Admins only." };
+    }
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
@@ -213,39 +207,32 @@ export const getAllSpecial = query({
   },
 });
 
-// Validate a special secret key (judge code)
-export const validateSpecialKey = query({
-  args: { key: v.string() },
+// Check a judge code. A mutation so wrong codes can be counted (rateLimit.ts,
+// 10 a minute for all judge codes together). Answers only while judging is
+// near or open (Second preview and Second vote); otherwise says when.
+export const checkJudgeCode = mutation({
+  args: { code: v.string() },
   handler: async (ctx, args) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+    const room = await getActiveRoom(ctx);
+    if (!room) return { status: "noRoom" as const };
 
-    if (!activeMetadata) {
-      return { isValid: false, message: "No active room!" };
+    const at = ROUNDS.indexOf(normalizeRound(room.round));
+    if (at < ROUNDS.indexOf("secondPreview")) return { status: "notOpen" as const };
+    if (at > ROUNDS.indexOf("second")) return { status: "closed" as const };
+
+    const code = normalizeKey(args.code);
+    if (!code) return { status: "notFound" as const };
+
+    const turn = await takeTurn(ctx, "judgeCodes");
+    if (turn.busy) return { status: "busy" as const, retryAfterMs: turn.retryAfterMs };
+
+    const record = await findJudgeKey(ctx, room._id, code);
+    if (!record) {
+      await turn.miss();
+      return { status: "notFound" as const };
     }
-
-    const normalizedKey = args.key.toLowerCase().trim();
-
-    const specialKeyRecords = await ctx.db
-      .query("specialSecretKeys")
-      .withIndex("by_specialSecretKey", (q) => q.eq("specialSecretKey", normalizedKey))
-      .collect();
-
-    const secretKeyRecord = specialKeyRecords.find(
-      (k) => k.roomId === activeMetadata._id
-    );
-
-    if (!secretKeyRecord) {
-      return { isValid: false, message: "Invalid judge code." };
-    }
-
-    if (secretKeyRecord.used) {
-      return { isValid: false, message: "This judge code was already used." };
-    }
-
-    return { isValid: true, message: "Valid judge code." };
+    if (record.used) return { status: "used" as const };
+    return { status: "valid" as const };
   },
 });
 
@@ -255,12 +242,8 @@ export const generateAndInsert = mutation({
     amount: v.number(),
   },
   handler: async (ctx, args) => {
-    // Validate amount
-    const userId = await ctx.auth.getUserIdentity();
-    if (!userId) {
-      throw new Error("Unauthorized");
-    }
-    if (args.amount <= 0 || args.amount > 1000) {
+    const adminId = await requireAdmin(ctx);
+    if (!Number.isInteger(args.amount) || args.amount <= 0 || args.amount > 1000) {
       throw new Error("Amount must be between 1 and 1000");
     }
 
@@ -280,13 +263,9 @@ export const generateAndInsert = mutation({
       .collect();
 
     const existingKeySet = new Set(
-      existingKeys.map((k) => k.secretKey.toLowerCase().trim())
+      existingKeys.map((k) => normalizeKey(k.secretKey))
     );
 
-    // URL-safe characters: alphanumeric (0-9, a-z)
-    // Using lowercase for consistency with how keys are stored
-    const chars = "23456789abcdefghjkmnpqrstuvwxyz";
-    const keyLength = 4;
     const maxAttempts = args.amount * 100; // Prevent infinite loops
 
     const generatedKeys: string[] = [];
@@ -295,12 +274,7 @@ export const generateAndInsert = mutation({
     while (generatedKeys.length < args.amount && attempts < maxAttempts) {
       attempts++;
 
-      // Generate a random 3-character key
-      let key = "";
-      for (let i = 0; i < keyLength; i++) {
-        const randomIndex = Math.floor(Math.random() * chars.length);
-        key += chars[randomIndex];
-      }
+      const key = randomKey();
 
       // Check if key is unique (not in existing keys and not in generated keys)
       if (!existingKeySet.has(key) && !generatedKeys.includes(key)) {
@@ -315,10 +289,10 @@ export const generateAndInsert = mutation({
       );
     }
 
-    // Insert the generated keys (same logic as insertMany)
+    // Insert the generated keys
     let insertedCount = 0;
     for (const key of generatedKeys) {
-      const normalizedKey = key.toLowerCase().trim();
+      const normalizedKey = normalizeKey(key);
 
       // Double-check uniqueness before inserting
       const existing = await ctx.db
@@ -330,7 +304,7 @@ export const generateAndInsert = mutation({
 
       if (!existing) {
         await ctx.db.insert("secretKeys", {
-          adminId: userId.subject as Id<"users">,
+          adminId,
           roomId: activeMetadata._id,
           secretKey: normalizedKey,
           firstRoundMale: false,

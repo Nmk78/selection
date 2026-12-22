@@ -1,3 +1,18 @@
+# Scoring rules (per event)
+
+Each event (`metadata` row) has an optional `scoring` field. The code is `scoreRoom()` in `convex/scoreCalculation.ts`.
+
+| `scoring` | Used by | How winners are decided |
+|---|---|---|
+| `"judgeOnly"` | Every event created from now on (set by `metadata.create`) | Round 1: student votes pick the finalists, the top `maleForSecondRound` males and top `femaleForSecondRound` females. Round 2: judges rate the finalists only. The final order is by judge rating total alone. Equal judge totals are broken by student votes, then by id. Non-finalists can't win. |
+| `"combined"` or missing | Events before 2026 | 60% normalized votes + 40% normalized ratings (the rest of this document). |
+
+Admins can switch the rule for the active event in the admin dashboard under **Round Management → Winners decided by**. Finalists are shown publicly with a badge once the judge round starts. Vote counts stay hidden until results are published.
+
+---
+
+# Old rule: 60% votes + 40% ratings (`"combined"`)
+
 # Score Calculation Documentation
 
 ## Overview

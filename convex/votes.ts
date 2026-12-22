@@ -1,5 +1,44 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { canSeeScores, findJudgeKey, getJudgeShortlist } from "./authz";
+import { isJudging, isStudentVoting } from "./rounds";
+import { normalizeKey, takeTurn } from "./rateLimit";
+
+// Each judge gives a whole number from 1 to 10 in each of 3 categories
+// (Dressing, Performance, Q&A); the server adds them up, so one candidate's
+// total from one judge is 3-30.
+export const MIN_SCORE = 1;
+export const MAX_SCORE = 10;
+const scoreArg = v.object({ dressing: v.number(), performance: v.number(), qa: v.number() });
+
+type Scores = { dressing: number; performance: number; qa: number };
+type Ballot = { candidateId: string; scores: Scores };
+
+/**
+ * Checks one judge's ballot against the finalists. Returns an error message,
+ * or null when the ballot is complete: exactly one entry per finalist, each
+ * category a whole number from 1 to 10.
+ */
+export function ballotError(ballot: Ballot[], finalistIds: string[]): string | null {
+  if (finalistIds.length === 0) return "There are no finalists to rate.";
+  if (ballot.length === 0) return "Rate every finalist before submitting.";
+  const eligible = new Set(finalistIds);
+  const seen = new Set<string>();
+  for (const { candidateId, scores } of ballot) {
+    if (!eligible.has(candidateId)) return "A rated candidate is not on the judging shortlist.";
+    if (seen.has(candidateId)) return "A candidate was rated more than once.";
+    seen.add(candidateId);
+    for (const value of [scores.dressing, scores.performance, scores.qa]) {
+      if (!Number.isInteger(value) || value < MIN_SCORE || value > MAX_SCORE) {
+        return `Each category must be a whole number from ${MIN_SCORE} to ${MAX_SCORE}.`;
+      }
+    }
+  }
+  if (seen.size !== eligible.size) return "Rate every finalist before submitting.";
+  return null;
+}
+
+export const totalOf = (s: Scores) => s.dressing + s.performance + s.qa;
 
 
 
@@ -21,32 +60,44 @@ export const voteForCandidate = mutation({
       return { success: false, message: "No active room!" };
     }
 
-    const round = currentRoom.round;
-    
-    // Only allow voting when round is "voting"
-    if (round !== "voting") {
+    // Students vote only while First vote is open
+    if (!isStudentVoting(currentRoom.round)) {
       return { success: false, message: "Voting is not currently open." };
     }
 
-    const normalizedKey = args.secretKey.toLowerCase().trim();
-
-    // Find secret key
-    const secretKeyRecords = await ctx.db
-      .query("secretKeys")
-      .withIndex("by_secretKey", (q) => q.eq("secretKey", normalizedKey))
-      .collect();
-
-    const secretKeyRecord = secretKeyRecords.find(
-      (k) => k.roomId === currentRoom._id
-    );
-
-    if (!secretKeyRecord) {
+    const normalizedKey = normalizeKey(args.secretKey);
+    if (!normalizedKey) {
       return { success: false, message: "Invalid secret key." };
     }
 
-    // Get candidate
+    // Busy is decided before the lookup, so it says nothing about this key.
+    // Wrong keys count against the same limit as on the check page.
+    const turn = await takeTurn(ctx, "voterKeys");
+    if (turn.busy) {
+      return {
+        success: false,
+        status: "busy" as const,
+        retryAfterMs: turn.retryAfterMs,
+        message: "Too many tries right now. Try again in a minute.",
+      };
+    }
+
+    // Find secret key
+    const secretKeyRecord = await ctx.db
+      .query("secretKeys")
+      .withIndex("by_secretKey_roomId", (q) =>
+        q.eq("secretKey", normalizedKey).eq("roomId", currentRoom._id)
+      )
+      .first();
+
+    if (!secretKeyRecord) {
+      await turn.miss();
+      return { success: false, message: "Invalid secret key." };
+    }
+
+    // The candidate must be in this event
     const candidate = await ctx.db.get(args.candidateId);
-    if (!candidate) {
+    if (!candidate || candidate.roomId !== currentRoom._id) {
       return { success: false, message: "Invalid candidate." };
     }
 
@@ -54,8 +105,8 @@ export const voteForCandidate = mutation({
 
     // Check if already voted for this gender
     if (
-      (round === "voting" && gender === "male" && secretKeyRecord.firstRoundMale) ||
-      (round === "voting" && gender === "female" && secretKeyRecord.firstRoundFemale)
+      (gender === "male" && secretKeyRecord.firstRoundMale) ||
+      (gender === "female" && secretKeyRecord.firstRoundFemale)
     ) {
       return {
         success: false,
@@ -106,23 +157,22 @@ export const voteForCandidate = mutation({
   },
 });
 
-// Add ratings from judge
-// Ratings are stored as raw values (0-30 per judge, where 30 = perfect score from 3 categories × 10 each)
-// Normalization and weighting (60% votes, 40% ratings) are handled by calculateCandidateScores helper function
+// Add ratings from a judge: one entry per finalist, each with the three
+// category scores (1-10). The server adds them up and stores the total (3-30)
+// as before: on the judge code as { candidateId, rating } and summed into the
+// candidate's votes.totalRating. Normalisation and the scoring rule are applied
+// later by scoreRoom.
 export const addRatings = mutation({
   args: {
     ratings: v.array(
       v.object({
         candidateId: v.id("candidates"),
-        rating: v.number(),
+        scores: scoreArg,
       })
     ),
     secretKey: v.string(),
   },
   handler: async (ctx, args) => {
-    const normalizedKey = args.secretKey.toLowerCase().trim();
-
-    // Get active room
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
@@ -132,17 +182,27 @@ export const addRatings = mutation({
       return { success: false, message: "No active room!" };
     }
 
-    // Find special secret key
-    const specialKeyRecords = await ctx.db
-      .query("specialSecretKeys")
-      .withIndex("by_specialSecretKey", (q) => q.eq("specialSecretKey", normalizedKey))
-      .collect();
+    // Judges rate only while Second vote is open
+    if (!isJudging(activeMetadata.round)) {
+      return { success: false, message: "Judging is not currently open." };
+    }
 
-    const secretKeyRecord = specialKeyRecords.find(
-      (k) => k.roomId === activeMetadata._id
-    );
+    // Wrong codes count against the judge-code limit, as on the judge page
+    const turn = await takeTurn(ctx, "judgeCodes");
+    if (turn.busy) {
+      return {
+        success: false,
+        status: "busy" as const,
+        retryAfterMs: turn.retryAfterMs,
+        message: "Too many tries right now. Try again in a minute.",
+      };
+    }
+
+    // Find special secret key (case-insensitive: some older codes were stored capitalised)
+    const secretKeyRecord = await findJudgeKey(ctx, activeMetadata._id, args.secretKey);
 
     if (!secretKeyRecord) {
+      await turn.miss();
       return { success: false, message: "Invalid key." };
     }
 
@@ -150,52 +210,46 @@ export const addRatings = mutation({
       return { success: false, message: "This key was already used." };
     }
 
-    // Validate: Only allow up to 5 candidates with 0 ratings
-    const zeroRatings = args.ratings.filter((r) => r.rating <= 0);
-    const zeroRatingCount = zeroRatings.length;
-
-    if (zeroRatingCount > 5) {
-      return {
-        success: false,
-        message: "Please rate all categories.",
-      };
+    // Exactly one complete entry per finalist. Without this one judge could
+    // leave out rivals, or send scores outside 1-10, and decide the result.
+    const shortlist = await getJudgeShortlist(ctx, activeMetadata);
+    const finalistIds = [...shortlist.topMales, ...shortlist.topFemales].map((c) => c._id as string);
+    const error = ballotError(args.ratings, finalistIds);
+    if (error) {
+      return { success: false, message: error };
     }
 
-    // Process ratings - store raw ratings (0-30 per judge)
-    // Normalization is handled by calculateCandidateScores helper function
-    for (const { candidateId, rating } of args.ratings) {
-      if (rating <= 0) continue;
+    const totals = args.ratings.map(({ candidateId, scores }) => ({
+      candidateId,
+      rating: totalOf(scores),
+    }));
 
-      const existingVotes = await ctx.db
+    for (const { candidateId, rating } of totals) {
+      const existingVote = await ctx.db
         .query("votes")
         .withIndex("by_roomId_candidateId", (q) =>
           q.eq("roomId", activeMetadata._id).eq("candidateId", candidateId)
         )
-        .collect();
-
-      const existingVote = existingVotes[0];
-
-      // Store raw rating - normalization handled by calculateCandidateScores
-      const rawRating = rating;
+        .first();
 
       if (existingVote) {
         await ctx.db.patch(existingVote._id, {
-          totalRating: existingVote.totalRating + rawRating,
+          totalRating: existingVote.totalRating + rating,
         });
       } else {
         await ctx.db.insert("votes", {
           roomId: activeMetadata._id,
           candidateId,
           totalVotes: 0,
-          totalRating: rawRating,
+          totalRating: rating,
         });
       }
     }
 
-    // Mark key as used
+    // Mark key as used (same stored shape as before: totals per candidate)
     await ctx.db.patch(secretKeyRecord._id, {
       used: true,
-      ratings: args.ratings,
+      ratings: totals,
     });
 
     return { success: true, message: "Ratings successfully added!" };
@@ -206,6 +260,9 @@ export const addRatings = mutation({
 export const getByRoomId = query({
   args: { roomId: v.id("metadata") },
   handler: async (ctx, args) => {
+    if (!(await canSeeScores(ctx, await ctx.db.get(args.roomId)))) {
+      return [];
+    }
     return await ctx.db
       .query("votes")
       .withIndex("by_roomId", (q) => q.eq("roomId", args.roomId))

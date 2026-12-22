@@ -1,97 +1,90 @@
 "use client";
-import { useRef, useState, useEffect } from "react";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { Loader2, Plus, Trash2, X } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "@/hooks/use-toast";
-import { Badge } from "@/components/ui/badge";
-import { MultiImageUploader } from "../MultiImageUploader";
-import { ImageUploader } from "../ImageUploader";
-import { useQuery, useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
-import Image from "next/image";
-import { X, Loader2, Trash2, Save, Plus } from "lucide-react";
-import { extractKeyFromUrl } from "@/lib/utils";
+import { useAdminAuthHeaders } from "@/lib/useAdminAuthHeaders";
+import { cn } from "@/lib/utils";
+import { ConfirmDialog, EmptyHint, ErrorNote, serverMessage } from "./shared";
+import { isJudging, isStudentVoting } from "@/convex/rounds";
+import { GalleryField, ProfilePhotoField, deleteStoredPhotos } from "./CandidatePhotos";
 
 interface CandidateFormProps {
   closeModal: () => void;
   candidateId?: string;
+  /** Told whenever the form has unsaved changes, so closing can ask first. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-// Helper function to delete images from UploadThing
-async function deleteImageFromUploadThing(imageUrl: string) {
-  const fileKey = extractKeyFromUrl(imageUrl);
-  if (!fileKey) return; // Not an UploadThing URL, skip deletion
-
-  try {
-    const response = await fetch("/api/uploadthing/delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileKeys: [fileKey] }),
-    });
-
-    if (!response.ok) {
-      console.error("Failed to delete image from UploadThing");
-    }
-  } catch (error) {
-    console.error("Error deleting image from UploadThing:", error);
-  }
+interface FormData {
+  name: string;
+  gender: "male" | "female";
+  major: string;
+  age: string;
+  height: string;
+  weight: string;
+  intro: string;
+  hobbies: string[];
+  profileImage: string | null;
+  carouselImages: string[];
 }
 
-export default function CandidateForm({
-  closeModal,
-  candidateId,
-}: CandidateFormProps) {
-  interface FormData {
-    name: string;
-    gender: "male" | "female";
-    major: string;
-    age: string;
-    height: string;
-    weight: string;
-    intro: string;
-    hobbies: string[];
-    profileImage: string | null;
-    carouselImages: string[];
-  }
+const EMPTY: FormData = {
+  name: "",
+  gender: "male",
+  major: "",
+  age: "",
+  height: "",
+  weight: "",
+  intro: "",
+  hobbies: [],
+  profileImage: null,
+  carouselImages: [],
+};
 
-  const [formData, setFormData] = useState<FormData>({
-    name: "",
-    gender: "male",
-    major: "",
-    age: "",
-    height: "",
-    weight: "",
-    intro: "",
-    hobbies: [],
-    profileImage: null,
-    carouselImages: [],
-  });
+const labelClass = "text-sm font-normal text-gray-700";
+const inputClass = "h-11 w-full border-gray-200 sm:h-10";
 
+export default function CandidateForm({ closeModal, candidateId, onDirtyChange }: CandidateFormProps) {
+  const [formData, setFormData] = useState<FormData>(EMPTY);
   const [originalData, setOriginalData] = useState<FormData | null>(null);
   const [newHobby, setNewHobby] = useState("");
   const [loading, setLoading] = useState(false);
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [imageDeleting, setImageDeleting] = useState<string | null>(null);
-  const profileImageUploaderRef = useRef(null);
-  const carouselImagesUploaderRef = useRef(null);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [galleryBusy, setGalleryBusy] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [galleryError, setGalleryError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const getAuthHeaders = useAdminAuthHeaders();
+  const photosRef = useRef<HTMLDivElement>(null);
 
-  // Convex queries and mutations
+  // Every file uploaded while this form is open. Anything not saved with the
+  // candidate is deleted again, so cancelled forms don't leave stray photos.
+  const sessionUploads = useRef<string[]>([]);
+  const saved = useRef(false);
+
   const candidate = useQuery(
     api.candidates.getById,
     candidateId ? { id: candidateId as Id<"candidates"> } : "skip"
   );
+  const activeRoom = useQuery(api.metadata.getActive);
   const createCandidateMutation = useMutation(api.candidates.create);
   const updateCandidateMutation = useMutation(api.candidates.update);
   const deleteCandidateMutation = useMutation(api.candidates.remove);
-  const removeImageMutation = useMutation(api.candidates.removeImage);
 
+  // Load the saved candidate once (later live updates don't overwrite typing)
   useEffect(() => {
-    if (candidate) {
-      const initialData = {
+    if (candidate && !originalData) {
+      const initialData: FormData = {
         name: candidate.name,
         gender: candidate.gender,
         major: candidate.major,
@@ -106,313 +99,133 @@ export default function CandidateForm({
       setFormData(initialData);
       setOriginalData(initialData);
     }
-  }, [candidate]);
+  }, [candidate, originalData]);
+
+  // On close without saving, delete the photos uploaded in this session
+  useEffect(() => {
+    return () => {
+      if (!saved.current && sessionUploads.current.length > 0) {
+        deleteStoredPhotos(sessionUploads.current, getAuthHeaders());
+      }
+    };
+  }, [getAuthHeaders]);
+
+  const uploading = profileBusy || galleryBusy;
+  const dirty = useMemo(
+    () =>
+      uploading ||
+      newHobby.trim() !== "" ||
+      JSON.stringify(formData) !== JSON.stringify(originalData ?? EMPTY),
+    [formData, originalData, newHobby, uploading]
+  );
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+
+  const trackUpload = useCallback((url: string) => {
+    sessionUploads.current.push(url);
+  }, []);
 
   if (candidateId && candidate === undefined) {
+    return <FormSkeleton />;
+  }
+  if (candidateId && candidate === null) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
+      <EmptyHint
+        title="This candidate no longer exists"
+        description="Someone may have deleted them. Close this window to go back to the list."
+      >
+        <Button variant="outline" className="h-11 sm:h-10" onClick={closeModal}>
+          Close
+        </Button>
+      </EmptyHint>
     );
   }
 
-  const handleInputChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
-  ) => {
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleAddHobby = () => {
     if (newHobby.trim()) {
-      setFormData((prev) => ({
-        ...prev,
-        hobbies: [...prev.hobbies, newHobby.trim()],
-      }));
+      setFormData((prev) => ({ ...prev, hobbies: [...prev.hobbies, newHobby.trim()] }));
       setNewHobby("");
     }
   };
 
   const handleRemoveHobby = (index: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      hobbies: prev.hobbies.filter((_, i) => i !== index),
-    }));
+    setFormData((prev) => ({ ...prev, hobbies: prev.hobbies.filter((_, i) => i !== index) }));
   };
 
-  const setProfileImage = () => {
-    setFormData((prevData) => ({
-      ...prevData,
-      profileImage: null,
-    }));
-  };
-
-  const removeAdditionalImage = async (index: number) => {
-    const imageToDelete = formData.carouselImages[index];
-    setImageDeleting(imageToDelete);
-
-    try {
-      // Delete from UploadThing
-      await deleteImageFromUploadThing(imageToDelete);
-
-      // Delete from database if editing existing candidate
-      if (candidateId) {
-        await removeImageMutation({
-          candidateId: candidateId as Id<"candidates">,
-          imageUrl: imageToDelete,
-        });
-      }
-
-      setFormData((prev) => ({
-        ...prev,
-        carouselImages: prev.carouselImages.filter((_, i) => i !== index),
-      }));
-
-      toast({
-        title: "Image Deleted",
-        description: "Image successfully deleted",
-      });
-    } catch (error) {
-      console.error(`Failed to delete image at index ${index}:`, error);
-      toast({
-        title: "Error",
-        description: "Failed to delete image. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setImageDeleting(null);
-    }
-  };
-
-  const removeProfileImage = async (url: string) => {
-    setImageDeleting(url);
-
-    try {
-      // Delete from UploadThing
-      await deleteImageFromUploadThing(url);
-
-      // Delete from database if editing existing candidate
-      if (candidateId) {
-        await removeImageMutation({
-          candidateId: candidateId as Id<"candidates">,
-          imageUrl: url,
-        });
-      }
-
-      setFormData((prev) => ({
-        ...prev,
-        profileImage: null,
-      }));
-
-      toast({
-        title: "Image Deleted",
-        description: "Profile image successfully deleted",
-      });
-    } catch (error) {
-      console.error("Failed to delete profile image", error);
-      toast({
-        title: "Error",
-        description: "Failed to delete profile image. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setImageDeleting(null);
-    }
-  };
-
-  const uploadProfileImage = async () => {
-    try {
-      if (!profileImageUploaderRef.current) {
-        if (candidateId && formData.profileImage) {
-          return null;
-        } else {
-          toast({
-            title: "Failed",
-            description: "Failed to upload profile image. Please try again.",
-            variant: "destructive",
-          });
-          return null;
-        }
-      }
-      // @ts-expect-error Hide red errors
-      const profileRes = await profileImageUploaderRef.current.startUpload();
-
-      if (!profileRes || profileRes.length === 0) {
-        toast({
-          title: "Failed",
-          description: "Profile image upload failed.",
-          variant: "destructive",
-        });
-        return null;
-      }
-
-      return profileRes[0]?.url;
-    } catch (error) {
-      console.error("Error uploading profile image:", error);
-      toast({
-        title: "Error",
-        description: "Error while uploading profile image.",
-        variant: "destructive",
-      });
-      return null;
-    }
-  };
-
-  const uploadCarouselImages = async () => {
-    try {
-      if (!carouselImagesUploaderRef.current) {
-        if (candidateId) {
-          return null;
-        } else {
-          toast({
-            title: "Failed",
-            description: "Failed to upload additional images. Please try again.",
-            variant: "destructive",
-          });
-          return null;
-        }
-      }
-      //@ts-expect-error Hide red errors
-      const carouselRes = await carouselImagesUploaderRef.current.startUpload();
-
-      if (!carouselRes || carouselRes.length === 0) {
-        toast({
-          title: "Failed",
-          description: "Additional image upload failed.",
-          variant: "destructive",
-        });
-        return [];
-      }
-
-      return carouselRes.map((image: { url: string }) => image.url);
-    } catch (error) {
-      console.error("Error uploading additional images:", error);
-      toast({
-        title: "Error",
-        description: "Error while uploading additional images.",
-        variant: "destructive",
-      });
-      return [];
-    }
+  /** Files that were stored once but aren't part of the saved candidate. */
+  const unusedFiles = (final: { profileImage: string; carouselImages: string[] }) => {
+    const inUse = new Set([final.profileImage, ...final.carouselImages]);
+    const candidates = [
+      ...(originalData?.profileImage ? [originalData.profileImage] : []),
+      ...(originalData?.carouselImages ?? []),
+      ...sessionUploads.current,
+    ];
+    return Array.from(new Set(candidates.filter((u) => u && !inUse.has(u))));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    if (uploading) {
+      setFormError("Wait for the photos to finish uploading, then save.");
+      return;
+    }
+
+    // Same rules as before: a profile photo and at least one gallery photo
+    const missingProfile = !formData.profileImage;
+    const missingGallery = formData.carouselImages.length < 1;
+    setProfileError(missingProfile ? "Add a profile photo." : null);
+    setGalleryError(missingGallery ? "Add at least one gallery photo." : null);
+    if (missingProfile || missingGallery) {
+      setFormError(
+        missingProfile && missingGallery
+          ? "Add a profile photo and at least one gallery photo."
+          : missingProfile
+            ? "Add a profile photo."
+            : "Add at least one gallery photo."
+      );
+      photosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+
+    const payload = {
+      name: formData.name,
+      intro: formData.intro,
+      gender: formData.gender,
+      major: formData.major,
+      profileImage: formData.profileImage as string,
+      carouselImages: formData.carouselImages,
+      height: parseInt(formData.height, 10),
+      age: parseInt(formData.age, 10),
+      weight: parseInt(formData.weight, 10),
+      hobbies: formData.hobbies,
+    };
+
     setLoading(true);
-
     try {
-      const profileImageUrl = await uploadProfileImage();
-      const carouselImageUrls = await uploadCarouselImages();
-
       if (!candidateId) {
-        // Create new candidate
-        if (!profileImageUrl) {
-          toast({
-            title: "Validation Error",
-            description: "Profile image is required.",
-            variant: "destructive",
-          });
-          setLoading(false);
-          return;
-        }
-
-        if (!carouselImageUrls || carouselImageUrls.length === 0) {
-          toast({
-            title: "Validation Error",
-            description: "At least one carousel image is required.",
-            variant: "destructive",
-          });
-          setLoading(false);
-          return;
-        }
-
-        await createCandidateMutation({
-          name: formData.name,
-          intro: formData.intro,
-          gender: formData.gender,
-          major: formData.major,
-          profileImage: profileImageUrl,
-          carouselImages: carouselImageUrls,
-          height: parseInt(formData.height, 10),
-          age: parseInt(formData.age, 10),
-          weight: parseInt(formData.weight, 10),
-          hobbies: formData.hobbies,
-        });
-
-        toast({
-          title: "Success",
-          description: "Candidate created successfully.",
-        });
+        await createCandidateMutation(payload);
       } else {
-        // Update existing candidate
-        const finalProfileImage = profileImageUrl || formData.profileImage || "";
-        const finalCarouselImages =
-          carouselImageUrls && carouselImageUrls.length > 0
-            ? [...formData.carouselImages, ...carouselImageUrls]
-            : formData.carouselImages;
-
-        if (!finalProfileImage || finalCarouselImages.length < 1) {
-          toast({
-            title: "Validation Error",
-            description: "Profile image and at least one carousel image are required.",
-            variant: "destructive",
-          });
-          setLoading(false);
-          return;
-        }
-
-        // Delete old images that were replaced
-        if (originalData) {
-          const imagesToDelete: string[] = [];
-
-          // Check if profile image was replaced
-          if (
-            originalData.profileImage &&
-            originalData.profileImage !== finalProfileImage
-          ) {
-            imagesToDelete.push(originalData.profileImage);
-          }
-
-          // Check for removed carousel images
-          const removedCarouselImages = originalData.carouselImages.filter(
-            (img) => !finalCarouselImages.includes(img)
-          );
-          imagesToDelete.push(...removedCarouselImages);
-
-          // Delete all old images from UploadThing
-          await Promise.all(
-            imagesToDelete.map((url) => deleteImageFromUploadThing(url))
-          );
-        }
-
-        await updateCandidateMutation({
-          id: candidateId as Id<"candidates">,
-          name: formData.name,
-          intro: formData.intro,
-          gender: formData.gender,
-          major: formData.major,
-          profileImage: finalProfileImage,
-          carouselImages: finalCarouselImages,
-          height: parseInt(formData.height, 10),
-          age: parseInt(formData.age, 10),
-          weight: parseInt(formData.weight, 10),
-          hobbies: formData.hobbies,
-        });
-
-        toast({
-          title: "Success",
-          description: "Candidate updated successfully.",
-        });
+        await updateCandidateMutation({ id: candidateId as Id<"candidates">, ...payload });
       }
+      saved.current = true;
 
+      // Only after the save succeeded, delete photos that were replaced or removed
+      await deleteStoredPhotos(unusedFiles(payload), getAuthHeaders());
+
+      toast({
+        title: candidateId ? "Candidate updated" : "Candidate added",
+        description: `${formData.name} is saved.`,
+      });
       closeModal();
     } catch (error) {
       console.error("Error saving candidate:", error);
-      toast({
-        title: "Error",
-        description: "Something went wrong. Please try again.",
-        variant: "destructive",
-      });
+      setFormError(serverMessage(error, "Couldn't save the candidate. Try again."));
     } finally {
       setLoading(false);
     }
@@ -420,381 +233,270 @@ export default function CandidateForm({
 
   const handleDelete = async () => {
     if (!candidateId) return;
-
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this candidate? This action cannot be undone."
+    // Use the saved record, not the form, so photos removed in the form but
+    // not saved are cleaned up too; plus anything uploaded in this session.
+    const saved_ = originalData ?? formData;
+    const imagesToDelete = Array.from(
+      new Set([
+        ...(saved_.profileImage ? [saved_.profileImage] : []),
+        ...saved_.carouselImages,
+        ...sessionUploads.current,
+      ])
     );
 
-    if (!confirmed) return;
-
-    try {
-      setDeleteLoading(true);
-
-      // Delete all images from UploadThing
-      const imagesToDelete: string[] = [];
-      if (formData.profileImage) imagesToDelete.push(formData.profileImage);
-      imagesToDelete.push(...formData.carouselImages);
-
-      await Promise.all(
-        imagesToDelete.map((url) => deleteImageFromUploadThing(url))
-      );
-
-      await deleteCandidateMutation({ id: candidateId as Id<"candidates"> });
-      toast({
-        title: "Success",
-        description: "Candidate deleted successfully.",
-      });
-      closeModal();
-    } catch (err) {
-      console.error("handleDelete error:", err);
-      toast({
-        title: "Error",
-        description: "Failed to delete candidate. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setDeleteLoading(false);
-    }
+    await deleteCandidateMutation({ id: candidateId as Id<"candidates"> });
+    saved.current = true;
+    await deleteStoredPhotos(imagesToDelete, getAuthHeaders());
+    toast({ title: "Candidate deleted", description: `${saved_.name} was removed.` });
+    closeModal();
   };
 
+  const studentVoting = isStudentVoting(activeRoom?.round);
+  const judging = isJudging(activeRoom?.round);
+  const photoCount = (originalData?.profileImage ? 1 : 0) + (originalData?.carouselImages.length ?? 0);
+
   return (
-    <div className="w-full max-w-6xl mx-auto">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-h-[70vh] overflow-y-auto pr-2 space-y-6"
-      >
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Left Column - Basic Info */}
-          <div className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="name" className="text-sm font-medium">
-                Name <span className="text-red-500">*</span>
-              </Label>
-              <Input
-                id="name"
-                name="name"
-                value={formData.name}
-                onChange={handleInputChange}
-                required
-                disabled={loading}
-                className="w-full"
-                placeholder="Enter candidate name"
-              />
-            </div>
+    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
+      <div className="space-y-8">
+        {/* Details */}
+        <fieldset className="space-y-5" disabled={loading}>
+          <legend className="text-sm font-semibold text-gray-900">Details</legend>
 
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="major" className="text-sm font-medium">
-                Major <span className="text-red-500">*</span>
-              </Label>
-              <Input
-                id="major"
-                name="major"
-                value={formData.major}
-                onChange={handleInputChange}
-                required
-                disabled={loading}
-                className="w-full"
-                placeholder="Enter major"
-              />
+              <Label htmlFor="name" className={labelClass}>Name</Label>
+              <Input id="name" name="name" value={formData.name} onChange={handleInputChange} required className={inputClass} placeholder="Full name" autoComplete="off" />
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="major" className={labelClass}>Major</Label>
+              <Input id="major" name="major" value={formData.major} onChange={handleInputChange} required className={inputClass} placeholder="e.g. Civil Engineering" autoComplete="off" />
+            </div>
+          </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="gender" className="text-sm font-medium">
-                  Gender <span className="text-red-500">*</span>
-                </Label>
-                <RadioGroup
-                  name="gender"
-                  value={formData.gender}
-                  onValueChange={(value) => {
-                    if (value === "male" || value === "female") {
-                      setFormData((prev) => ({ ...prev, gender: value }));
-                    }
-                  }}
-                  disabled={loading}
-                  className="flex gap-6"
+          <div className="space-y-2">
+            <span className={labelClass}>Category</span>
+            <RadioGroup
+              name="gender"
+              value={formData.gender}
+              onValueChange={(value) => {
+                if (value === "male" || value === "female") {
+                  setFormData((prev) => ({ ...prev, gender: value }));
+                }
+              }}
+              className="grid grid-cols-2 gap-2 sm:max-w-md"
+            >
+              {(
+                [
+                  ["male", "Male", "King & Prince"],
+                  ["female", "Female", "Queen & Princess"],
+                ] as const
+              ).map(([value, label, hint]) => (
+                <Label
+                  key={value}
+                  htmlFor={`gender-${value}`}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 font-normal",
+                    formData.gender === value
+                      ? value === "male"
+                        ? "border-candidate-male-500 bg-candidate-male-50"
+                        : "border-candidate-female-500 bg-candidate-female-50"
+                      : "border-gray-200 hover:border-gray-300"
+                  )}
                 >
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="male" id="male" />
-                    <Label htmlFor="male" className="cursor-pointer">
-                      Male
-                    </Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="female" id="female" />
-                    <Label htmlFor="female" className="cursor-pointer">
-                      Female
-                    </Label>
-                  </div>
-                </RadioGroup>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="age" className="text-sm font-medium">
-                  Age <span className="text-red-500">*</span>
+                  <RadioGroupItem value={value} id={`gender-${value}`} />
+                  <span className="min-w-0">
+                    <span className="block text-sm text-gray-900">{label}</span>
+                    <span className="block text-xs text-gray-500">{hint}</span>
+                  </span>
                 </Label>
-                <Input
-                  id="age"
-                  name="age"
-                  type="number"
-                  min="16"
-                  max="100"
-                  value={formData.age}
-                  onChange={handleInputChange}
-                  required
-                  disabled={loading}
-                  className="w-full"
-                  placeholder="Age"
-                />
-              </div>
-            </div>
+              ))}
+            </RadioGroup>
+          </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="height" className="text-sm font-medium">
-                  Height (cm) <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  id="height"
-                  name="height"
-                  type="number"
-                  min="0"
-                  value={formData.height}
-                  onChange={handleInputChange}
-                  required
-                  disabled={loading}
-                  className="w-full"
-                  placeholder="Height"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="weight" className="text-sm font-medium">
-                  Weight (lb) <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  id="weight"
-                  name="weight"
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={formData.weight}
-                  onChange={handleInputChange}
-                  required
-                  disabled={loading}
-                  className="w-full"
-                  placeholder="Weight"
-                />
-              </div>
-            </div>
-
+          <div className="grid grid-cols-3 gap-3 sm:gap-5">
             <div className="space-y-2">
-              <Label htmlFor="intro" className="text-sm font-medium">
-                Introduction <span className="text-red-500">*</span>
-              </Label>
-              <Textarea
-                id="intro"
-                name="intro"
-                value={formData.intro}
-                onChange={handleInputChange}
-                required
-                disabled={loading}
-                rows={5}
-                className="w-full resize-none"
-                placeholder="Write a brief introduction..."
+              <Label htmlFor="age" className={labelClass}>Age</Label>
+              <Input id="age" name="age" type="number" inputMode="numeric" min="16" max="100" value={formData.age} onChange={handleInputChange} required className={inputClass} placeholder="20" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="height" className={labelClass}>Height <span className="text-gray-400">cm</span></Label>
+              <Input id="height" name="height" type="number" inputMode="numeric" min="0" value={formData.height} onChange={handleInputChange} required className={inputClass} placeholder="170" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="weight" className={labelClass}>Weight <span className="text-gray-400">lb</span></Label>
+              <Input id="weight" name="weight" type="number" inputMode="decimal" min="0" step="0.1" value={formData.weight} onChange={handleInputChange} required className={inputClass} placeholder="130" />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="intro" className={labelClass}>Introduction</Label>
+            <Textarea id="intro" name="intro" value={formData.intro} onChange={handleInputChange} required rows={5} className="w-full resize-y border-gray-200" placeholder="A few lines about the candidate, shown on their page." />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="newHobby" className={labelClass}>Hobbies <span className="text-gray-400">optional</span></Label>
+            <div className="flex gap-2">
+              <Input
+                id="newHobby"
+                name="newHobby"
+                value={newHobby}
+                onChange={(e) => setNewHobby(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddHobby();
+                  }
+                }}
+                placeholder="Type a hobby and press Enter"
+                className={cn(inputClass, "flex-1")}
               />
+              <Button type="button" onClick={handleAddHobby} disabled={loading || !newHobby.trim()} variant="outline" className="h-11 shrink-0 sm:h-10">
+                <Plus className="h-4 w-4" />
+                Add
+              </Button>
             </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="hobbies" className="text-sm font-medium">
-                Hobbies
-              </Label>
-              <div className="flex gap-2">
-                <Input
-                  id="newHobby"
-                  name="newHobby"
-                  value={newHobby}
-                  onChange={(e) => setNewHobby(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddHobby();
-                    }
-                  }}
-                  disabled={loading}
-                  placeholder="Enter a hobby"
-                  className="flex-1"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleAddHobby}
-                  disabled={loading || !newHobby.trim()}
-                  variant="outline"
-                >
-                  <Plus className="w-4 h-4" />
-                </Button>
-              </div>
-              {formData.hobbies.length > 0 && (
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {formData.hobbies.map((hobby, index) => (
-                    <Badge
-                      key={index}
-                      variant="secondary"
-                      className="px-3 py-1 text-sm"
+            {formData.hobbies.length > 0 && (
+              <ul className="flex flex-wrap gap-2 pt-1">
+                {formData.hobbies.map((hobby, index) => (
+                  <li key={`${hobby}-${index}`} className="flex items-center rounded-md border border-gray-200 pl-3 text-sm text-gray-700">
+                    {hobby}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveHobby(index)}
+                      className="flex h-11 w-10 items-center justify-center text-gray-400 hover:text-red-600 sm:h-8 sm:w-8"
+                      aria-label={`Remove ${hobby}`}
                     >
-                      {hobby}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveHobby(index)}
-                        disabled={loading}
-                        className="ml-2 hover:text-red-500 transition-colors"
-                        aria-label={`Remove ${hobby}`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Right Column - Images */}
-          <div className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="profilePic" className="text-sm font-medium">
-                Profile Picture <span className="text-red-500">*</span>
-              </Label>
-              {formData.profileImage ? (
-                <div className="relative group">
-                  <div className="relative w-48 h-48 rounded-lg overflow-hidden border-2 border-gray-200">
-                    <Image
-                      src={formData.profileImage}
-                      alt="Profile preview"
-                      fill
-                      className="object-cover"
-                    />
-                    {imageDeleting === formData.profileImage && (
-                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                        <Loader2 className="w-6 h-6 animate-spin text-white" />
-                      </div>
-                    )}
-                  </div>
-                  <Button
-                    type="button"
-                    onClick={() => removeProfileImage(formData.profileImage!)}
-                    disabled={loading || imageDeleting === formData.profileImage}
-                    variant="destructive"
-                    size="sm"
-                    className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
-                </div>
-              ) : (
-                <ImageUploader
-                  setProfileImage={setProfileImage}
-                  ref={profileImageUploaderRef}
-                />
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="additionalImages" className="text-sm font-medium">
-                Additional Images{" "}
-                <span className="text-gray-500 text-xs">
-                  ({formData.carouselImages.length}/10)
-                </span>
-              </Label>
-              {formData.carouselImages.length < 10 && (
-                <MultiImageUploader ref={carouselImagesUploaderRef} />
-              )}
-              {formData.carouselImages.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-3">
-                  {formData.carouselImages.map((file, index) => (
-                    <div key={index} className="relative group">
-                      <div className="relative aspect-square rounded-lg overflow-hidden border-2 border-gray-200">
-                        <Image
-                          src={file}
-                          alt={`Preview ${index + 1}`}
-                          fill
-                          className="object-cover"
-                        />
-                        {imageDeleting === file && (
-                          <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                            <Loader2 className="w-5 h-5 animate-spin text-white" />
-                          </div>
-                        )}
-                      </div>
-                      <Button
-                        type="button"
-                        onClick={() => removeAdditionalImage(index)}
-                        disabled={loading || imageDeleting === file}
-                        variant="destructive"
-                        size="sm"
-                        className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity h-7 w-7 p-0"
-                      >
-                        <X className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t">
-          <Button
-            type="submit"
-            disabled={loading || deleteLoading}
-            className="flex-1 sm:flex-none sm:min-w-[120px]"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Saving...
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4 mr-2" />
-                {candidateId ? "Update" : "Create"}
-              </>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
-          </Button>
+          </div>
+        </fieldset>
+
+        {/* Photos */}
+        <div ref={photosRef} className="scroll-mt-4 space-y-6 border-t border-gray-200 pt-6">
+          <div>
+            <p className="text-sm font-semibold text-gray-900">Profile photo</p>
+            <div className="mt-3">
+              <ProfilePhotoField
+                value={formData.profileImage}
+                onChange={(url) => {
+                  setProfileError(null);
+                  setFormData((prev) => ({ ...prev, profileImage: url }));
+                }}
+                onUploaded={trackUpload}
+                onBusyChange={setProfileBusy}
+                error={profileError}
+                disabled={loading}
+              />
+            </div>
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-gray-900">Gallery</p>
+            <div className="mt-3">
+              <GalleryField
+                value={formData.carouselImages}
+                onChange={(urls) => {
+                  setGalleryError(null);
+                  setFormData((prev) => ({ ...prev, carouselImages: urls }));
+                }}
+                onUploaded={trackUpload}
+                onBusyChange={setGalleryBusy}
+                error={galleryError}
+                disabled={loading}
+              />
+            </div>
+          </div>
+          {candidateId && (
+            <p className="text-xs text-gray-500">
+              Removed photos are only deleted when you save. Close without saving to keep the old ones.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Actions stay in view at the bottom of the window */}
+      <div className="sticky bottom-0 -mx-4 -mb-4 mt-8 border-t border-gray-200 bg-white px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6">
+        {formError && <ErrorNote className="mb-3">{formError}</ErrorNote>}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
           {candidateId && (
             <Button
               type="button"
-              disabled={loading || deleteLoading}
-              variant="destructive"
-              onClick={handleDelete}
-              className="flex-1 sm:flex-none sm:min-w-[140px]"
+              disabled={loading}
+              variant="ghost"
+              onClick={() => setConfirmDelete(true)}
+              className="h-11 text-red-600 hover:bg-red-50 hover:text-red-700 sm:mr-auto sm:h-10"
             >
-              {deleteLoading ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Deleting...
-                </>
-              ) : (
-                <>
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  Delete Candidate
-                </>
-              )}
+              <Trash2 className="h-4 w-4" />
+              Delete candidate
             </Button>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={closeModal}
-            disabled={loading || deleteLoading}
-            className="flex-1 sm:flex-none sm:min-w-[100px]"
-          >
+          {uploading && (
+            <span className="flex items-center justify-center gap-2 text-sm text-gray-500 sm:ml-auto">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Uploading photos…
+            </span>
+          )}
+          <Button type="button" variant="outline" onClick={closeModal} disabled={loading} className={cn("h-11 sm:h-10 sm:min-w-[100px]", !uploading && "sm:ml-auto")}>
             Cancel
           </Button>
+          <Button type="submit" disabled={loading || uploading} className="h-11 sm:h-10 sm:min-w-[140px]">
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Saving…
+              </>
+            ) : candidateId ? (
+              "Save changes"
+            ) : (
+              "Add candidate"
+            )}
+          </Button>
         </div>
-      </form>
+      </div>
+
+      {candidateId && (
+        <ConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          destructive
+          title={`Delete ${originalData?.name ?? "this candidate"}?`}
+          confirmLabel="Delete candidate"
+          onConfirm={handleDelete}
+          description={
+            <>
+              <p>
+                This removes the candidate, every student vote and judge rating they received, and their{" "}
+                {photoCount} {photoCount === 1 ? "photo" : "photos"}. It can&apos;t be undone.
+              </p>
+              {(studentVoting || judging) && (
+                <p className="font-medium text-red-700">
+                  {studentVoting ? "First vote" : "Second vote"} is open right now. Deleting changes the live results.
+                </p>
+              )}
+            </>
+          }
+        />
+      )}
+    </form>
+  );
+}
+
+function FormSkeleton() {
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-5" aria-busy="true" aria-label="Loading candidate">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <div className="h-16 animate-pulse rounded-md bg-gray-100" />
+        <div className="h-16 animate-pulse rounded-md bg-gray-100" />
+      </div>
+      <div className="h-16 w-2/3 animate-pulse rounded-md bg-gray-100" />
+      <div className="h-28 animate-pulse rounded-md bg-gray-100" />
+      <div className="flex gap-4">
+        <div className="h-40 w-40 animate-pulse rounded-lg bg-gray-100" />
+        <div className="h-40 flex-1 animate-pulse rounded-lg bg-gray-100" />
+      </div>
     </div>
   );
 }

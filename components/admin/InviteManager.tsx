@@ -1,25 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+import { Check, Loader2, Mail, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { Doc } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
-import {
-  Loader2,
-  UserPlus,
-  Trash2,
-  Check,
-  Mail
-} from "lucide-react";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Id } from "@/convex/_generated/dataModel";
+import { ConfirmDialog, EmptyHint, ErrorNote, SectionHeader, SkeletonRows, serverMessage } from "./shared";
 
+// Who may sign in as an admin. An invite is used up when that person signs in.
 export default function InviteManager() {
   const [email, setEmail] = useState("");
   const [role] = useState<"admin" | "user">("admin");
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<Doc<"invites"> | null>(null);
 
   const invites = useQuery(api.users.getInvites);
   const createInvite = useMutation(api.users.createInvite);
@@ -28,156 +25,110 @@ export default function InviteManager() {
   const handleCreateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email) return;
-
+    setError(null);
     setIsLoading(true);
     try {
       await createInvite({ email, role });
+      toast({ title: "Invite created", description: `${email} can now sign in as an admin.` });
       setEmail("");
-      toast({
-        title: "Invite Created",
-        description: `Invite created for ${email}`,
-      });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description:
-          error instanceof Error ? error.message : "Failed to create invite",
-        variant: "destructive",
-      });
+    } catch (err) {
+      setError(serverMessage(err, "Couldn't create the invite."));
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleDeleteInvite = async (inviteId: Id<"invites">) => {
-    try {
-      await deleteInvite({ inviteId });
-      toast({
-        title: "Invite Deleted",
-        description: "The invite has been removed",
-      });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description:
-          error instanceof Error ? error.message : "Failed to delete invite",
-        variant: "destructive",
-      });
-    }
-  };
+  const pending = invites?.filter((i) => !i.used) ?? [];
+  const used = invites?.filter((i) => i.used) ?? [];
 
   return (
-    <div className="h-full">
-      <div className="space-y-4">
-        <form onSubmit={handleCreateInvite} className="space-y-3">
-          <div className="flex gap-2 w-full">
-            <div className="relative flex-1">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                type="email"
-                placeholder="user@gmail.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="pl-10"
-                disabled={isLoading}
-              />
-            </div>
-            <Button
-              type="submit"
-              size="default"
-              className="h-full"
-              disabled={isLoading || !email}
-            >
-              {isLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <UserPlus className="w-4 h-4" />
-              )}
-            </Button>
+    <div className="space-y-5">
+      <SectionHeader
+        icon={ShieldCheck}
+        title="Admins"
+        description="Invite someone by the email they sign in with. They become an admin on first sign-in."
+      />
+
+      <form onSubmit={handleCreateInvite} className="space-y-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative flex-1 sm:max-w-sm">
+            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input
+              type="email"
+              placeholder="name@gmail.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-11 border-gray-200 pl-9 sm:h-10"
+              disabled={isLoading}
+              aria-label="Email to invite"
+              required
+            />
           </div>
-
-          {/* <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setRole("user")}
-              className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md text-sm font-medium transition-colors ${
-                role === "user"
-                  ? "bg-blue-100 text-blue-700 border-2 border-blue-300"
-                  : "bg-gray-100 text-gray-600 border-2 border-transparent hover:bg-gray-200"
-              }`}
-            >
-              <User className="w-4 h-4" />
-              User
-            </button>
-            <button
-              type="button"
-              onClick={() => setRole("admin")}
-              className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md text-sm font-medium transition-colors ${
-                role === "admin"
-                  ? "bg-candidate-male-100 text-candidate-male-700 border-2 border-candidate-male-300"
-                  : "bg-gray-100 text-gray-600 border-2 border-transparent hover:bg-gray-200"
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-              Admin
-            </button>
-          </div> */}
-        </form>
-
-        <div className="border-t pt-2">
-          {/* <p className="text-sm font-medium mb-2">
-            Invites ({invites?.length || 0})
-          </p> */}
-          <ScrollArea className="h-[200px]">
-            {invites === undefined ? (
-              <div className="flex justify-center py-4">
-                <Loader2 className="w-5 h-5 animate-spin" />
-              </div>
-            ) : invites.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">
-                No invites yet
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {invites.map((invite) => (
-                  <div
-                    key={invite._id}
-                    className={`flex items-center justify-between p-2 rounded-lg text-sm ${
-                      invite.used ? "bg-green-50" : "bg-gray-50"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      {invite.used && (
-                        <Check className="w-4 h-4 text-green-600 shrink-0" />
-                      )}
-                      <span className="truncate text-xs">{invite.email}</span>
-                      <span
-                        className={`text-xs px-1.5 py-0.5 rounded ${
-                          invite.role === "admin"
-                            ? "bg-candidate-male-100 text-candidate-male-700"
-                            : "bg-blue-100 text-blue-700"
-                        }`}
-                      >
-                        {invite.role}
-                      </span>
-                    </div>
-                    {!invite.used && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 text-red-500 hover:text-red-700 hover:bg-red-50"
-                        onClick={() => handleDeleteInvite(invite._id)}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </ScrollArea>
+          <Button type="submit" className="h-11 sm:h-10" disabled={isLoading || !email}>
+            {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+            Invite admin
+          </Button>
         </div>
-      </div>
+        {error && <ErrorNote>{error}</ErrorNote>}
+      </form>
+
+      {invites === undefined ? (
+        <SkeletonRows rows={3} />
+      ) : invites.length === 0 ? (
+        <EmptyHint title="No invites yet" description="Invite another organiser above so someone else can run the night with you." />
+      ) : (
+        <div className="space-y-4">
+          {pending.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-gray-900">Waiting to sign in <span className="font-normal text-gray-500">· {pending.length}</span></h3>
+              <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
+                {pending.map((invite) => (
+                  <li key={invite._id} className="flex min-h-12 items-center justify-between gap-2 py-1 pl-3 pr-1 text-sm">
+                    <span className="min-w-0 truncate text-gray-900">{invite.email}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-11 w-11 shrink-0 text-red-600 hover:bg-red-50 hover:text-red-700 sm:h-9 sm:w-9"
+                      onClick={() => setToDelete(invite)}
+                      aria-label={`Cancel invite for ${invite.email}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {used.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-gray-900">Signed in <span className="font-normal text-gray-500">· {used.length}</span></h3>
+              <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
+                {used.map((invite) => (
+                  <li key={invite._id} className="flex min-h-12 items-center gap-2 px-3 py-2 text-sm">
+                    <Check className="h-4 w-4 shrink-0 text-green-600" />
+                    <span className="min-w-0 truncate text-gray-900">{invite.email}</span>
+                    <span className="ml-auto shrink-0 text-xs text-gray-500">{invite.role}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        destructive
+        title="Cancel this invite?"
+        confirmLabel="Cancel invite"
+        onConfirm={async () => {
+          if (!toDelete) return;
+          await deleteInvite({ inviteId: toDelete._id });
+          toast({ title: "Invite cancelled", description: toDelete.email });
+        }}
+        description={<p>{toDelete?.email} won&apos;t be able to sign in as an admin. You can invite them again later.</p>}
+      />
     </div>
   );
 }

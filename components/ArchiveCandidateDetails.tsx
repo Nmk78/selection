@@ -1,242 +1,82 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import { useTranslations } from "next-intl";
 import { api } from "@/convex/_generated/api";
-import Image from "next/image";
-import Link from "next/link";
-import { ArrowLeft } from 'lucide-react';
+import { Link } from "@/i18n/routing";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Carousel,
-  CarouselContent,
-  CarouselItem
-} from "@/components/ui/carousel";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Key
-} from "react";
+import CandidateDetails from "@/components/CandidateDetails";
+import Container from "@/components/site/Container";
+import EmptyState from "@/components/site/EmptyState";
+import { jsonLd as toJsonLd } from "@/lib/jsonLd";
 
-interface CandidateDetailPageProps {
-  archiveId: string;
-  slug: string;
-}
+export function ArchiveCandidateDetailPage({ archiveId, slug }: { archiveId: string; slug: string }) {
+  const t = useTranslations("archive");
+  const tc = useTranslations("candidate");
+  const tr = useTranslations("results");
+  const result = useQuery(api.archive.getArchivedCandidateBySlug, { slug, metadataSlug: archiveId });
 
-export function ArchiveCandidateDetailPage({ archiveId, slug }: CandidateDetailPageProps) {
-  const queryResult = useQuery(api.archive.getArchivedCandidateBySlug, { 
-    slug,
-    metadataSlug: archiveId
-  });
-  
-  // Handle loading state
-  if (queryResult === undefined) {
-    return <CandidateDetailSkeleton />;
-  }
-
-  // Handle error or unsuccessful response
-  if (!queryResult || !queryResult.success) {
+  if (result === undefined) {
     return (
-      <div className="min-h-[75vh] w-full flex items-center justify-center px-4">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-gray-800 mb-4">
-            Candidate not found
-          </h1>
-          <Link prefetch href={`/archive/${archiveId}`}>
-            <Button variant="outline" className="text-sm sm:text-base">
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to Archive
-            </Button>
-          </Link>
+      <Container className="pb-16 pt-14">
+        <div className="grid gap-6 md:grid-cols-2 md:gap-14">
+          <div className="aspect-[4/5] animate-pulse rounded-lg bg-gray-100" />
+          <div className="space-y-3">
+            <div className="h-3 w-24 animate-pulse rounded bg-gray-100" />
+            <div className="h-8 w-2/3 animate-pulse rounded bg-gray-100" />
+          </div>
         </div>
-      </div>
+      </Container>
     );
   }
 
-  const candidateData = queryResult.data;
-
-  // Handle case where data is null despite success
-  if (!candidateData) {
+  const c = result?.success ? result.data : null;
+  if (!c) {
     return (
-      <div className="min-h-[75vh] w-full flex items-center justify-center px-4">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-gray-800 mb-4">
-            Candidate data unavailable
-          </h1>
-          <Link prefetch href={`/archive/${archiveId}`}>
-            <Button variant="outline" className="text-sm sm:text-base">
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to Archive
-            </Button>
-          </Link>
-        </div>
-      </div>
+      <Container className="pb-16 pt-12">
+        <EmptyState title={tc("notFound")}>
+          <Button asChild variant="outline">
+            <Link href={`/archive/${archiveId}`}>{t("goHome")}</Link>
+          </Button>
+        </EmptyState>
+      </Container>
     );
   }
 
-  // Structured data for SEO (JSON-LD)
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Person",
-    name: candidateData.name,
-    description: candidateData.intro || `Meet ${candidateData.name}, a ${candidateData.major} student.`,
-    image: candidateData.profileImage || `${baseUrl}/user.png`,
-    jobTitle: candidateData.title || (candidateData.gender === "male" ? "King/Prince Candidate" : "Queen/Princess Candidate"),
-    affiliation: {
-      "@type": "Organization",
-      name: "PU Selection",
-    },
+    name: c.name,
+    description: c.intro || `Meet ${c.name}, a ${c.major} student.`,
+    image: c.profileImage || `${baseUrl}/user.png`,
+    jobTitle: c.title || (c.gender === "male" ? "King/Prince Candidate" : "Queen/Princess Candidate"),
+    affiliation: { "@type": "Organization", name: "PU Selection" },
     url: `${baseUrl}/archive/${archiveId}/${slug}`,
-    alumniOf: {
-      "@type": "EducationalOrganization",
-      name: candidateData.room || "Polytechnic University Myeik",
-    },
   };
+  const award = c.title
+    ? `${tr(c.title.toLowerCase() as "king" | "queen" | "prince" | "princess")}${c.room ? ` · ${c.room}` : ""}`
+    : null;
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLd) }} />
+      <CandidateDetails
+        id={c.id}
+        name={c.name}
+        major={c.major}
+        age={c.age}
+        gender={c.gender}
+        height={c.height}
+        weight={c.weight}
+        intro={c.intro}
+        hobbies={c.hobbies}
+        carouselImages={c.carouselImages}
+        profileImage={c.profileImage}
+        archived
+        award={award}
+        back={{ href: `/archive/${archiveId}`, label: t("back", { title: c.room || "" }) }}
       />
-      {/* Page Content */}
-      <div className="min-h-[75vh] w-full bg-gradient-to-b from-romantic-bg to-romantic-secondary py-6 sm:py-10 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-4xl mx-auto">
-          <div className="bg-white bg-opacity-90 rounded-lg overflow-hidden shadow-xl">
-            {/* Profile Section */}
-            <div className="relative aspect-[3/4] sm:aspect-[16/9] rounded-t-lg overflow-hidden">
-              <Image
-                src={candidateData.profileImage}
-                alt={candidateData.name}
-                fill
-                className="object-cover md:object-contain"
-                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 75vw, 50vw"
-                priority
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black to-transparent opacity-70"></div>
-              <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 md:p-8">
-                <h1 className="text-3xl sm:text-4xl md:text-5xl font-script mb-2 text-white drop-shadow-lg">
-                  {candidateData.name}
-                </h1>
-
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                  {candidateData.title && (
-                    <Badge variant="secondary" className={`text-md sm:text-sm bg-white bg-opacity-20 text-white ${candidateData.gender === "male" ? "bg-candidate-male-600 hover:text-candidate-male-700" : "bg-candidate-female-600 hover:text-candidate-female-700"}`}>
-                      {candidateData.title}
-                    </Badge>
-                  )}
-                  <Badge variant="secondary" className="text-xs sm:text-sm bg-white bg-opacity-20 text-gray-700">
-                    {candidateData.room}
-                  </Badge>
-                </div>
-              </div>
-            </div>
-
-            {/* Details Section */}
-            <div className="p-6 sm:p-8 md:p-10 space-y-6 sm:space-y-8">
-              {/* Basic Info */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
-                <InfoItem title="Age" value={`${candidateData.age} years old`} />
-                <InfoItem title="Major" value={candidateData.major} />
-                <InfoItem title="Height" value={`${candidateData.height} cm`} />
-                <InfoItem title="Weight" value={`${candidateData.weight} lb`} />
-              </div>
-
-              {/* Introduction */}
-              <Section title="Introduction" content={candidateData.intro} />
-
-              {/* Hobbies */}
-              {candidateData.hobbies.length > 0 && (
-                <Section title="Hobbies">
-                  <div className="flex flex-wrap gap-2 sm:gap-3">
-                    {candidateData.hobbies.map((hobby: string, index: Key) => (
-                      <Badge
-                        key={index}
-                        variant="secondary"
-                        className="text-xs sm:text-sm px-3 py-1"
-                      >
-                        {hobby}
-                      </Badge>
-                    ))}
-                  </div>
-                </Section>
-              )}
-
-              {/* Gallery */}
-              {candidateData.carouselImages.length > 0 && (
-                <Section title="Gallery">
-                  <Carousel className="w-full max-w-2xl mx-auto">
-                    <CarouselContent className="-ml-2 md:-ml-4">
-                      {candidateData.carouselImages.map((image: string, index: number) => (
-                        <CarouselItem key={index} className="pl-2 md:pl-4 basis-3/4 md:basis-1/2 lg:basis-1/4">
-                          <div className="aspect-[3/4] relative rounded-lg overflow-hidden bg-gray-100">
-                            <Image
-                              src={image}
-                              alt={`${candidateData.name} - Image ${index + 1}`}
-                              fill
-                              className="object-cover"
-                              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                            />
-                          </div>
-                        </CarouselItem>
-                      ))}
-                    </CarouselContent>
-                  </Carousel>
-                </Section>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
     </>
-  );
-}
-
-
-function CandidateDetailSkeleton() {
-  return (
-    <div className="min-h-[75vh] p-4 sm:p-6 lg:p-8">
-      {/* Skeleton content here */}
-      <Skeleton className="h-10 w-1/3 mb-4" />
-      <Skeleton className="h-[300px] w-full mb-6" />
-      <Skeleton className="h-6 w-2/3 mb-2" />
-      <Skeleton className="h-6 w-1/2 mb-4" />
-      <Skeleton className="h-4 w-full" />
-    </div>
-  );
-}
-
-interface InfoItemProps {
-  title: string;
-  value: string;
-}
-
-function InfoItem({ title, value }: InfoItemProps) {
-  return (
-    <div className="bg-gray-50 rounded-lg p-3 sm:p-4">
-      <h3 className="text-xs sm:text-sm font-medium text-gray-500 mb-1">{title}</h3>
-      <p className="text-sm sm:text-base font-semibold">{value}</p>
-    </div>
-  );
-}
-
-interface SectionProps {
-  title?: string;
-  content?: string;
-  children?: React.ReactNode;
-}
-
-function Section({ title, content, children }: SectionProps) {
-  return (
-    <div className="border-t border-gray-200 pt-6 sm:pt-8">
-      <h2 className="text-xl sm:text-2xl font-semibold mb-3 sm:mb-4">{title}</h2>
-      {content ? (
-        <p className="text-sm sm:text-base text-gray-700 leading-relaxed">
-          {content}
-        </p>
-      ) : (
-        children
-      )}
-    </div>
   );
 }

@@ -1,200 +1,169 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Sparkles, BarChart3 } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
+import { useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
-import { useMutation, useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
 import { toast } from "@/hooks/use-toast";
-import { motion } from "framer-motion";
+import { cn } from "@/lib/utils";
+import { ErrorNote, Panel, StatTile, TONE, type Tone, serverMessage } from "./shared";
+import { useKeyStats } from "./useAdminCounts";
 
-export default function SecretKeyManager() {
+// Voter keys for the live event: how many exist and are used, make more, and
+// look one up when a student says their key doesn't work.
+export default function SecretKeyManager({ printButton }: { printButton?: React.ReactNode }) {
   const [keyAmount, setKeyAmount] = useState<string>("");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lookup, setLookup] = useState("");
 
   const generateKeys = useMutation(api.secretKeys.generateAndInsert);
-  const keysData = useQuery(api.secretKeys.getAll);
-  // const keysWithUsage = useQuery(api.secretKeys.getAllWithUsage);
-
-  const totalKeys = keysData?.success ? keysData.data.length : 0;
-
-  // Calculate usage statistics
-  // const stats = useMemo(() => {
-  //   if (!keysWithUsage?.success) {
-  //     return {
-  //       firstRoundUsed: 0,
-  //       firstRoundMale: 0,
-  //       firstRoundFemale: 0,
-  //       secondRoundUsed: 0,
-  //       secondRoundMale: 0,
-  //       secondRoundFemale: 0,
-  //     };
-  //   }
-
-  //   const keys = keysWithUsage.data;
-  //   const firstRoundMale = keys.filter((k) => k.firstRoundMale).length;
-  //   const firstRoundFemale = keys.filter((k) => k.firstRoundFemale).length;
-  //   const secondRoundMale = keys.filter((k) => k.secondRoundMale).length;
-  //   const secondRoundFemale = keys.filter((k) => k.secondRoundFemale).length;
-
-  //   return {
-  //     firstRoundUsed: firstRoundMale + firstRoundFemale,
-  //     firstRoundMale,
-  //     firstRoundFemale,
-  //     secondRoundUsed: secondRoundMale + secondRoundFemale,
-  //     secondRoundMale,
-  //     secondRoundFemale,
-  //   };
-  // }, [keysWithUsage]);
+  const stats = useKeyStats();
 
   const handleGenerateKeys = async () => {
+    setError(null);
     const amount = parseInt(keyAmount);
     if (!amount || amount <= 0 || amount > 1000) {
-      toast({
-        title: "Invalid Amount",
-        description: "Please enter a number between 1 and 1000.",
-        variant: "destructive",
-      });
+      setError("Enter a number between 1 and 1000.");
       return;
     }
 
     setIsGenerating(true);
     try {
       const response = await generateKeys({ amount });
-      toast({
-        title: "Success",
-        description: response.message,
-      });
+      toast({ title: "Keys generated", description: response.message });
       setKeyAmount("");
-    } catch (error) {
-      console.error("Generate Keys Error:", error);
-      toast({
-        title: "Generation Failed",
-        description: error instanceof Error ? error.message : "Unknown error.",
-        variant: "destructive",
-      });
+    } catch (err) {
+      console.error("Generate Keys Error:", err);
+      setError(serverMessage(err));
     } finally {
       setIsGenerating(false);
     }
   };
 
+  const needle = lookup.trim().toLowerCase();
+  const found =
+    !stats.loading && !stats.error && needle.length >= 3
+      ? stats.keys.filter((k) => k.secretKey.includes(needle)).slice(0, 8)
+      : [];
+
   return (
-    <div className="space-y-4">
-      {/* Statistics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-1 gap-2">
-        {/* Total Keys */}
-        <Card className="bg-gradient-to-br from-candidate-male-50/50 to-candidate-female-50/50 border-candidate-male-200/50">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BarChart3 className="w-5 h-5 text-candidate-male-600" />
-                <span className="font-semibold text-gray-700">Total Keys</span>
-              </div>
-              <span className="text-2xl font-bold text-candidate-male-600">
-                {keysData === undefined ? (
-                  <Loader2 className="w-5 h-5 animate-spin inline" />
-                ) : (
-                  <>
-                    {/* <span className="text-sm text-candidate-male-600">{stats.firstRoundUsed} used</span>/ */}
-                    <span>{totalKeys.toLocaleString()}</span>
+    <Panel
+      title="Voter keys"
+      description="Each printed slip gives one King & Prince vote and one Queen & Princess vote."
+      action={printButton}
+    >
+      <div className="space-y-6">
+        {stats.error ? (
+          <ErrorNote>{stats.error}</ErrorNote>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <StatTile label="Total keys" value={stats.loading ? "" : stats.total.toLocaleString()} loading={stats.loading} />
+            <StatTile
+              label="Used"
+              value={stats.loading ? "" : stats.used.toLocaleString()}
+              hint={!stats.loading && stats.total > 0 ? `${Math.round((stats.used / stats.total) * 100)}% of keys` : undefined}
+              loading={stats.loading}
+            />
+            <StatTile label="King & Prince votes" value={stats.loading ? "" : stats.kingVoted.toLocaleString()} loading={stats.loading} />
+            <StatTile label="Queen & Princess votes" tone="teal" value={stats.loading ? "" : stats.queenVoted.toLocaleString()} loading={stats.loading} />
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleGenerateKeys();
+          }}
+          className="space-y-2"
+        >
+          <label htmlFor="keyAmount" className="text-sm font-medium text-gray-900">
+            Generate more keys
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id="keyAmount"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={1000}
+              value={keyAmount}
+              onChange={(e) => setKeyAmount(e.target.value)}
+              placeholder="How many? (1–1000)"
+              className="h-11 border-gray-200 sm:h-10 sm:max-w-[220px]"
+              disabled={isGenerating}
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={isGenerating || !keyAmount || parseInt(keyAmount) <= 0}
+              className="h-11 sm:h-10"
+            >
+              {isGenerating ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Generating…
                 </>
-                )}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+              ) : (
+                "Generate keys"
+              )}
+            </Button>
+          </div>
+          <p className="text-xs text-gray-500">New keys are added to the existing ones. Print again afterwards.</p>
+          {error && <ErrorNote>{error}</ErrorNote>}
+        </form>
 
-        <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
-          {/* First Round Usage */}
-          {/* <Card className="bg-gradient-to-br from-blue-50/50 to-cyan-50/50 border-blue-200/50">
-          <CardContent className="p-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-gray-700 text-sm">First</span>
-                </div>
-                <span className="text-xl font-bold text-blue-600">
-                  {keysWithUsage === undefined ? (
-                    <Loader2 className="w-4 h-4 animate-spin inline" />
-                  ) : (
-                    stats.firstRoundUsed
-                  )}
-                </span>
-              </div>
-              <div className="flex gap-3 text-xs text-gray-600">
-                <span>M: {keysWithUsage === undefined ? "-" : stats.firstRoundMale}</span>
-                <span>F: {keysWithUsage === undefined ? "-" : stats.firstRoundFemale}</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card> */}
-
-          {/* Second Round Usage */}
-          {/* <Card className="bg-gradient-to-br from-green-50/50 to-emerald-50/50 border-green-200/50">
-          <CardContent className="p-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-gray-700 text-sm">Second</span>
-                </div>
-                <span className="text-xl font-bold text-green-600">
-                  {keysWithUsage === undefined ? (
-                    <Loader2 className="w-4 h-4 animate-spin inline" />
-                  ) : (
-                    stats.secondRoundUsed
-                  )}
-                </span>
-              </div>
-              <div className="flex gap-3 text-xs text-gray-600">
-                <span>M: {keysWithUsage === undefined ? "-" : stats.secondRoundMale}</span>
-                <span>F: {keysWithUsage === undefined ? "-" : stats.secondRoundFemale}</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card> */}
+        <div className="space-y-2 border-t border-gray-200 pt-5">
+          <label htmlFor="keyLookup" className="text-sm font-medium text-gray-900">
+            Check a key
+          </label>
+          <div className="relative sm:max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input
+              id="keyLookup"
+              value={lookup}
+              onChange={(e) => setLookup(e.target.value)}
+              placeholder="Type at least 3 characters"
+              className="h-11 border-gray-200 pl-9 font-code tracking-wider sm:h-10"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+          </div>
+          {needle.length >= 3 && !stats.loading && !stats.error && (
+            found.length === 0 ? (
+              <p className="text-sm text-gray-500">No key in this event matches &ldquo;{lookup.trim()}&rdquo;.</p>
+            ) : (
+              <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
+                {found.map((k) => (
+                  <li key={k._id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <span className="font-code text-base tracking-wider text-gray-900">{k.secretKey}</span>
+                    <span className="flex flex-wrap gap-1.5 text-xs">
+                      <UsedChip used={k.firstRoundMale} label="King & Prince" tone="blue" />
+                      <UsedChip used={k.firstRoundFemale} label="Queen & Princess" tone="teal" />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
         </div>
       </div>
+    </Panel>
+  );
+}
 
-      {/* Generate Keys Section */}
-
-            <form onSubmit={(e) => { e.preventDefault(); handleGenerateKeys(); }} className="space-y-4">
-              <div className="space-y-2">
-                <Input
-                  id="keyAmount"
-                  type="number"
-                  min={1}
-                  max={1000}
-                  value={keyAmount}
-                  onChange={(e) => setKeyAmount(e.target.value)}
-                  placeholder="Enter number of keys"
-                  className="h-12 text-base border-2 focus:border-candidate-male-400"
-                  disabled={isGenerating}
-                />
-
-              </div>
-              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
-                <Button
-                  type="submit"
-                  disabled={isGenerating || !keyAmount || parseInt(keyAmount) <= 0}
-                  className="w-full bg-gradient-to-r from-candidate-male-600 via-candidate-female-500 to-candidate-male-600 hover:from-candidate-male-700 hover:via-candidate-female-600 hover:to-candidate-male-700 text-white font-semibold shadow-lg"
-                >
-                  {isGenerating ? (
-                    <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4 mr-2" />
-                      Generate Secret Keys
-                    </>
-                  )}
-                </Button>
-              </motion.div>
-            </form>
-
-    </div>
+function UsedChip({ used, label, tone }: { used: boolean; label: string; tone: Tone }) {
+  return (
+    <span
+      className={cn(
+        "rounded border px-1.5 py-0.5",
+        used ? cn("border-transparent font-medium", TONE[tone].solid) : "border-gray-200 text-gray-500"
+      )}
+    >
+      {label}: {used ? "voted" : "not yet"}
+    </span>
   );
 }

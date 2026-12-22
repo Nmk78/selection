@@ -1,0 +1,10 @@
+# Never upload: production data backups, local design screenshots and
+# browser profiles, test coverage, local env files
+backups
+.taste-skill
+coverage
+.env*
+*.old
+undefined
+node_modules
+.next

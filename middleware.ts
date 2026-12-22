@@ -7,7 +7,9 @@ export const config = {
   // Match only internationalized pathnames
   matcher: [
     // Skip Next.js internals and all static files, unless found in search params
-    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    // `ingest` is the PostHog proxy (next.config.ts)
+    // `api` is excluded so API routes (e.g. /api/uploadthing) aren't redirected to /my/api/...
+    "/((?!api|ingest|_next|_vercel|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|txt|xml|docx?|xlsx?|zip|webmanifest)).*)",
     // Optional: only run on root (/) URL
     // '/'
   ],

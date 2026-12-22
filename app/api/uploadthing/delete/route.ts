@@ -1,11 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { utapi } from "@/app/server/uploadthing";
+import { isAdminRequest } from "@/lib/server-auth";
 
 export async function POST(request: NextRequest) {
   try {
+    // Only signed-in admins may delete files
+    if (!(await isAdminRequest(request))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const { fileKeys } = await request.json();
 
-    if (!fileKeys || !Array.isArray(fileKeys) || fileKeys.length === 0) {
+    if (
+      !fileKeys ||
+      !Array.isArray(fileKeys) ||
+      fileKeys.length === 0 ||
+      fileKeys.length > 50 ||
+      !fileKeys.every((k) => typeof k === "string" && k.length > 0)
+    ) {
       return NextResponse.json(
         { error: "File keys are required" },
         { status: 400 }
