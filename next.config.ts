@@ -5,8 +5,16 @@ const withNextIntl = require('next-intl/plugin')(
 /** @type {import('next').NextConfig} */
 const POSTHOG = process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com";
 const POSTHOG_ASSETS = POSTHOG.replace(/\/\/(us|eu)\.i\./, "//$1-assets.i.");
+// PostHog project key (US Cloud). It's a public, write-only key that every
+// visitor's browser receives anyway. Used only for Vercel production builds, so
+// local dev and preview deploys send nothing; a NEXT_PUBLIC_POSTHOG_KEY set in
+// Vercel still wins.
+const POSTHOG_KEY =
+  process.env.NEXT_PUBLIC_POSTHOG_KEY ||
+  (process.env.VERCEL_ENV === "production" ? "phc_tRdMaFQXwm4No8SA3z8xfDRiN3kcNcvBdvhfZ3pTvRit" : "");
 
 const nextConfig = {
+  env: { NEXT_PUBLIC_POSTHOG_KEY: POSTHOG_KEY },
   // PostHog goes through /ingest on this site so ad blockers don't drop it
   // (middleware.ts skips /ingest so it isn't given a locale)
   async rewrites() {
