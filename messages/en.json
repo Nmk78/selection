@@ -181,11 +181,11 @@
     "savedHint": "Saved on this device. Remove it if others use this phone.",
     "busyTitle": "Too many tries right now.",
     "busyFix": "Try again in a minute.",
-    "notOpenTitle": "Key checks open when voting starts.",
+    "notOpenTitle": "There's no event running right now.",
     "errorTitle": "We couldn't check your key.",
     "errorFix": "Check your connection and try again.",
     "statusBusy": "Try again soon",
-    "statusNotOpen": "Not open yet",
+    "statusNotOpen": "No event",
     "statusError": "Not checked"
   },
   "judge": {

@@ -16,7 +16,8 @@ const SHARDS = 4;
 
 export const LIMITS = {
   // Misses from secretKeys.check and votes.voteForCandidate together
-  voterKeys: 30,
+  // (120: a full hall voting at once makes many typos)
+  voterKeys: 120,
   // Misses from secretKeys.checkJudgeCode and votes.addRatings together
   judgeCodes: 10,
 } as const;

@@ -99,13 +99,13 @@ export const getAllWithUsage = query({
 
 // Check a voter key: which of its two votes are still unused.
 // A mutation, not a query, so wrong keys can be counted (see rateLimit.ts).
-// Answers only once First vote has opened; before that nobody needs it.
+// Answers in every round, before and after voting too. Voting itself is held to
+// First vote in votes.voteForCandidate. A key only works for its own event.
 export const check = mutation({
   args: { key: v.string() },
   handler: async (ctx, args) => {
     const room = await getActiveRoom(ctx);
     if (!room) return { status: "noRoom" as const };
-    if (normalizeRound(room.round) === "preview") return { status: "notOpen" as const };
 
     const key = normalizeKey(args.key);
     if (!key) return { status: "notFound" as const };

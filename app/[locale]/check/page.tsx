@@ -10,7 +10,7 @@ import { api } from "@/convex/_generated/api";
 import { track } from "@/lib/analytics";
 import { useRouter } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
-import { isStudentVoting, normalizeRound } from "@/convex/rounds";
+import { isStudentVoting } from "@/convex/rounds";
 import KeyPass, { type PassState } from "@/components/check/KeyPass";
 import NextStep from "@/components/check/NextStep";
 import HowItWorks from "@/components/check/HowItWorks";
@@ -94,13 +94,13 @@ function CheckInner() {
   }, []);
 
   // The check is a mutation (wrong keys are counted server-side), so it runs
-  // here when the key changes, when key checks open, or when asked again
+  // here when the key changes, when the live event changes, or when asked again
   const [result, setResult] = useState<{ key: string; res: CheckResult } | null>(null);
   const [again, setAgain] = useState(0);
-  const checksOpen = room === undefined ? undefined : Boolean(room) && normalizeRound(room?.round) !== "preview";
+  const roomId = room === undefined ? undefined : (room?._id ?? null);
   useEffect(() => {
     // Wait for the room, so one key is sent once
-    if (!keyParam || checksOpen === undefined) return;
+    if (!keyParam || roomId === undefined) return;
     let live = true;
     checkKey({ key: keyParam })
       .then((res) => live && setResult({ key: keyParam, res }))
@@ -108,7 +108,7 @@ function CheckInner() {
     return () => {
       live = false;
     };
-  }, [keyParam, again, checksOpen, checkKey]);
+  }, [keyParam, again, roomId, checkKey]);
   const status = result && result.key === keyParam ? result.res : undefined;
 
   const input = useRef<HTMLInputElement>(null);

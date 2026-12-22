@@ -6,8 +6,8 @@ import { AlertCircle, ArrowRight, Check, Clock, Info, Loader2 } from "lucide-rea
 import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
-// busy: too many wrong keys site-wide this minute; notOpen: key checks open
-// when voting starts; error: the check didn't reach the server
+// busy: too many wrong keys site-wide this minute; notOpen: no event
+// is live, so there are no keys to check; error: the check didn't reach the server
 export type PassState = "empty" | "checking" | "invalid" | "valid" | "busy" | "notOpen" | "error";
 type Gender = "male" | "female";
 type Field = "idle" | "loading" | "available" | "used";
