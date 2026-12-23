@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { adoptAgenda, isHostHere, moveSlide, saysHostHere, updateAgenda, useAgenda } from "@/lib/agenda";
+import { adoptAgenda, isHostHere, moveSlide, readMyVideo, saysHostHere, updateAgenda, useAgenda } from "@/lib/agenda";
 import { isBehind, joinShared, liveOf, planOf } from "@/lib/agendaShare";
 import { peopleOf, useAgendaCandidates } from "./useAgendaCandidates";
 
@@ -52,7 +52,7 @@ export function AgendaHost() {
   const data = useAgendaCandidates();
   const now = agenda?.items.find((i) => i.id === agenda.pos.id);
   const auto = Boolean(
-    agenda && now && agenda.playing && agenda.pos.phase === "middle" && now.seconds > 0 && peopleOf(agenda, now, data).length > 1
+    agenda && now && agenda.playing && agenda.pos.phase === "middle" && now.seconds > 0 && peopleOf(now, data).length > 1
   );
   const id = now?.id ?? "";
   const seconds = now?.seconds ?? 0;
@@ -83,7 +83,8 @@ export function useAgendaFollow() {
     if (host || agenda === undefined || typeof plan !== "string" || !live) return;
     if (agenda && agenda.at === live.at && agenda.tag === live.tag) return;
     const shared = joinShared(plan, live, agenda);
-    if (shared) adoptAgenda(shared);
+    const mine = readMyVideo();
+    if (shared) adoptAgenda(mine ? { ...shared, videos: [mine] } : shared);
   }, [agenda, plan, live]);
 
   useEffect(() => {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getImageProps } from "next/image";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import type { Agenda, Item } from "@/lib/agenda";
+import type { Item } from "@/lib/agenda";
 
 export type AgendaCandidate = {
   _id: string;
@@ -14,6 +14,8 @@ export type AgendaCandidate = {
   profileImage: string;
   /** Place among the men or women, in the order they were added to the website */
   place: number;
+  /** Their KS / QS number, once an admin has set it */
+  number?: number;
 };
 type Kept = { list: AgendaCandidate[]; finalists: string[] };
 
@@ -36,7 +38,7 @@ export function useAgendaCandidates(): Kept | undefined {
     const count = { male: 0, female: 0 };
     const list = [...live]
       .sort((a, b) => a._creationTime - b._creationTime)
-      .map(({ _id, name, major, gender, profileImage }) => ({ _id, name, major, gender, profileImage, place: ++count[gender] }));
+      .map(({ _id, name, major, gender, profileImage, number }) => ({ _id, name, major, gender, profileImage, number, place: ++count[gender] }));
     return { list, finalists };
   }, [live, finalists]);
   useEffect(() => {
@@ -47,20 +49,27 @@ export function useAgendaCandidates(): Kept | undefined {
   return fresh ?? kept;
 }
 
-export const numberOf = (a: Agenda, c: AgendaCandidate) => a.numbers[c._id] ?? c.place;
-/** KS = King Selection, QS = Queen Selection */
-export const codeOf = (a: Agenda, c: AgendaCandidate) => `${c.gender === "male" ? "KS" : "QS"} ${numberOf(a, c)}`;
+/** "KS 3" (King Selection) or "QS 3" (Queen Selection); empty while there is no number yet */
+export const codeOf = (c: Pick<AgendaCandidate, "gender" | "number">) =>
+  c.number === undefined ? "" : `${c.gender === "male" ? "KS" : "QS"} ${c.number}`;
+
+/** KS before QS; numbered ones by number, then the rest as they were added */
+const inOrder = (x: AgendaCandidate, y: AgendaCandidate) =>
+  x.gender !== y.gender ? (x.gender === "male" ? -1 : 1) : (x.number ?? Infinity) === (y.number ?? Infinity) ? x.place - y.place : (x.number ?? Infinity) - (y.number ?? Infinity);
 
 /** Who a selection round shows, in order: KS 1, KS 2… then QS 1, QS 2… (or as picked) */
-export function peopleOf(a: Agenda, item: Item, data?: Kept): AgendaCandidate[] {
+export function peopleOf(item: Item, data?: Kept): AgendaCandidate[] {
   if (!data || item.middle !== "candidates") return [];
   if (item.group === "picked") {
     return item.picked.map((id) => data.list.find((c) => c._id === id)).filter((c): c is AgendaCandidate => Boolean(c));
   }
   return data.list
     .filter((c) => (item.group === "all" ? true : item.group === "finalists" ? data.finalists.includes(c._id) : c.gender === item.group))
-    .sort((x, y) => (x.gender === y.gender ? numberOf(a, x) - numberOf(a, y) : x.gender === "male" ? -1 : 1));
+    .sort(inOrder);
 }
+
+/** A laptop or projector, not a phone */
+export const isLarge = () => typeof window === "undefined" || Math.max(window.innerWidth, window.innerHeight) > 1000;
 
 // Up to 1200 px wide for a projector or laptop, 640 for a phone
 const sourceOf = (c: AgendaCandidate, large: boolean) =>
@@ -71,7 +80,7 @@ const sourceOf = (c: AgendaCandidate, large: boolean) =>
 // reload. Gives an address per candidate; the ones that failed are tried again.
 export function usePhotos(list?: AgendaCandidate[]): Record<string, string> {
   const [urls, setUrls] = useState<Record<string, string>>({});
-  const large = typeof window === "undefined" || Math.max(window.innerWidth, window.innerHeight) > 1000;
+  const large = isLarge();
   const wanted = list?.map((c) => `${c._id} ${sourceOf(c, large)}`).join("\n") ?? "";
   useEffect(() => {
     if (!wanted) return;

@@ -23,41 +23,82 @@ const SPARKS = [
   [70, 0.4, 20, 2, -4, 0.6], [77, 1.4, 36, 14, 3, 0.16], [83, 0.6, 24, 22, -6, 0.45], [89, 0.9, 30, 5, 4, 0.28], [95, 0.4, 19, 16, -5, 0.6],
 ] as const;
 
-/** The living background behind everything: drifting light, rising sparks and the seal */
+/** The living background behind everything. Classic: drifting light, rising sparks and the seal. The other themes: a solid colour with a moving edge. */
 export function Backdrop({ mark }: { mark: boolean }) {
   return (
-    <div aria-hidden className="absolute inset-0 overflow-hidden bg-candidate-male-900">
-      <span className={cn(css.light, css.one)} />
-      <span className={cn(css.light, css.two)} />
-      <span className={cn(css.light, css.three)} />
-      <div className={cn("absolute -right-[7vw] top-1/2 w-[46vw] -translate-y-1/2 transition-opacity duration-1000", mark ? "opacity-[0.16]" : "opacity-0")}>
-        <Seal className={cn("w-full", css.mark)} />
-      </div>
-      {SPARKS.map(([left, size, seconds, delay, x, o]) => (
-        <span
-          key={left}
-          className={css.spark}
-          style={
-            {
-              left: `${left}%`,
-              width: `${size}vw`,
-              height: `${size}vw`,
-              animationDuration: `${seconds}s`,
-              animationDelay: `-${delay}s`,
-              "--x": `${x}vw`,
-              "--o": o,
-            } as CSSProperties
-          }
-        />
+    <>
+      <BoostCurves />
+      <Ground mark={mark} />
+    </>
+  );
+}
+
+// New brightness for 0%, 10%, 20%… of the old. Lifts the middle tones, where faces
+// are, keeps the darks dark, and flattens towards white so skin doesn't burn out.
+const CURVES = [
+  "0 .10 .22 .35 .47 .575 .67 .76 .845 .925 1",
+  "0 .10 .24 .395 .53 .64 .735 .815 .885 .945 1",
+  "0 .11 .27 .45 .6 .715 .805 .875 .925 .965 1",
+];
+
+function BoostCurves() {
+  return (
+    <svg aria-hidden className="absolute h-0 w-0">
+      {CURVES.map((curve, i) => (
+        <filter key={curve} id={`agenda-boost-${i + 1}`} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+          <feComponentTransfer>
+            <feFuncR type="table" tableValues={curve} />
+            <feFuncG type="table" tableValues={curve} />
+            <feFuncB type="table" tableValues={curve} />
+          </feComponentTransfer>
+        </filter>
       ))}
+    </svg>
+  );
+}
+
+function Ground({ mark, intro }: { mark?: boolean; intro?: boolean }) {
+  return (
+    <div className={css.themed}>
+      <div aria-hidden className={cn("absolute inset-0 overflow-hidden", css.ground, intro && css.intro)}>
+        <span className={cn(css.light, css.one)} />
+        <span className={cn(css.light, css.two)} />
+        <span className={cn(css.light, css.three)} />
+        <div className={cn("absolute -right-[7vw] top-1/2 w-[46vw] -translate-y-1/2 transition-opacity duration-1000", css.markBox, mark ? "opacity-[0.16]" : "opacity-0")}>
+          <Seal className={cn("w-full", css.mark)} />
+        </div>
+        {SPARKS.map(([left, size, seconds, delay, x, o], i) => (
+          <span
+            key={left}
+            // Beside the logo, clear of the words
+            data-side={left < 15 || left > 85 ? "ab"[i % 2] : undefined}
+            className={css.spark}
+            style={
+              {
+                left: `${left}%`,
+                width: `${size}vw`,
+                height: `${size}vw`,
+                animationDuration: `${seconds}s`,
+                animationDelay: `-${delay}s`,
+                "--x": `${x}vw`,
+                "--o": o,
+              } as CSSProperties
+            }
+          />
+        ))}
+        <div className={css.strip}>
+          <span className={css.glide} />
+          <span className={css.glide} />
+        </div>
+      </div>
     </div>
   );
 }
 
 export function LogoIntro({ title, hold, show }: { title: string; hold: boolean; show: boolean }) {
   return (
-    <div className={cn("absolute inset-0 transition-opacity duration-1000", !show && "opacity-0", hold && css.hold)}>
-      <Backdrop mark={false} />
+    <div className={cn("absolute inset-0 text-[color:var(--intro-ink)] transition-opacity duration-1000", css.themed, !show && "opacity-0", hold && css.hold)}>
+      <Ground intro />
       <div className="absolute inset-0 flex flex-col items-center justify-center pb-[calc(2*var(--u))] text-center">
         <div className={cn("relative w-[calc(21*var(--u))]", css.seal)}>
           <span className="absolute inset-0">
@@ -67,8 +108,8 @@ export function LogoIntro({ title, hold, show }: { title: string; hold: boolean;
           </span>
           <Seal shine className="w-full shadow-[0_2vw_6vw_rgb(0_0_40/0.45)]" />
         </div>
-        <p className={cn("mt-[calc(3*var(--u))] px-[calc(3*var(--u))] font-quindelia text-[length:calc(6.4*var(--u))] leading-[1.3]", css.write)}>PU Selection</p>
-        {title && <p className={cn("max-w-[88vw] text-balance text-[length:calc(2.4*var(--u))] font-medium leading-[1.8] text-white/90", css.after)}>{title}</p>}
+        <p className={cn("mt-[calc(3*var(--u))] px-[calc(3*var(--u))] font-quindelia text-[length:calc(6.4*var(--u))] leading-[1.3]", css.write, css.name)}>PU Selection</p>
+        {title && <p className={cn("max-w-[88vw] text-balance leading-[1.8]", css.introTitle, css.after)}>{title}</p>}
       </div>
     </div>
   );
@@ -226,7 +267,7 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
           }}
           onError={markBroken}
           onEnded={nextVideo}
-          className={cn("absolute inset-0 h-full w-full bg-black object-contain transition-opacity duration-1000", !showVideo && "opacity-0")}
+          className={cn("absolute inset-0 h-full w-full bg-black object-contain transition-opacity duration-1000", css.boost, !showVideo && "opacity-0")}
         />
       )}
     </div>

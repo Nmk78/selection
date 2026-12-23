@@ -434,6 +434,18 @@
     "now": "Now",
     "next": "Next",
     "start": "Click to start the big screen",
-    "startHint": "Move this window to the projector first. Clicking makes it full screen."
+    "startHint": "Move this window to the projector first. Clicking makes it full screen.",
+    "fullScreen": "Full screen",
+    "chooseVideo": "Choose video",
+    "changeVideo": "Change video",
+    "savingVideo": "Saving the video…",
+    "noVideo": "No video on this laptop yet",
+    "videoFailed": "The video couldn't be saved. Check the free space on this laptop.",
+    "waiting": "Waiting for the agenda from the admin",
+    "photos": "Photos {ready} of {total}",
+    "askTitle": "Choose the How to Vote video?",
+    "askBody": "It plays from this laptop, so it doesn't use the internet. The admin decides when it shows.",
+    "startFull": "Start in full screen",
+    "withoutVideo": "Continue without a video"
   }
 }

@@ -1,3 +1,76 @@
+/* The colours of each theme (themes.ts). Every part of the big screen that uses
+   them has .themed. The four bright ones are solid colours only: a weak projector
+   and room light wash out anything see-through, pale or thin.
+   ink on bg, by and next-by: at least 12:1. Labels and KS / QS numbers: at least 7:1. */
+:global([data-theme="classic"]) .themed {
+  --bg: hsl(var(--candidate-male-900)); --ink: white; --intro-bg: var(--bg); --intro-ink: white; --intro-title: rgb(255 255 255 / 0.9);
+  --wave: white; --wave-size: 0.18vw; --wave-o: 0.55; --wave-end: 2; --stroke: 0;
+}
+:global([data-theme="white"]) .themed {
+  --bg: #ffffff; --ink: #000000; --by: #000000; --label: #0a2f9e; --label-ink: #ffffff;
+  --head: #ffffff; --head-ink: #000000; --head-rule: #0a2f9e;
+  --next: #ffffff; --next-ink: #000000; --next-by: #000000; --next-label: #0a2f9e; --next-label-ink: #ffffff; --rule: #0a2f9e;
+  --ks: transparent; --ks-ink: #0a2f9e; --qs: transparent; --qs-ink: #005a5e;
+  --strip: #0a2f9e; --glide-a: #18c3d6; --glide-b: #ffc400;
+  --intro-bg: #ffffff; --intro-ink: #000000; --wave: #0a2f9e; --dot-a: #0a2f9e; --dot-b: #007d86;
+}
+:global([data-theme="bands"]) .themed {
+  --bg: #ffffff; --ink: #000000; --by: #000000; --label: #0a2285; --label-ink: #ffffff;
+  --head: #0a2285; --head-ink: #ffffff; --head-rule: #0a2285;
+  --next: #0a2285; --next-ink: #ffffff; --next-by: #ffffff; --next-label: #ffe100; --next-label-ink: #000000; --rule: #0a2285;
+  --ks: #0a2285; --ks-ink: #ffffff; --qs: #00575c; --qs-ink: #ffffff;
+  --strip: #ffe100; --glide-a: #ffffff; --glide-b: #18c3d6;
+  --intro-bg: #0a2285; --intro-ink: #ffffff; --wave: #ffe100; --dot-a: #ffe100; --dot-b: #ffffff;
+}
+:global([data-theme="yellow"]) .themed {
+  --bg: #ffdd00; --ink: #000000; --by: #000000; --label: #000000; --label-ink: #ffdd00;
+  --head: #000000; --head-ink: #ffdd00; --head-rule: #000000;
+  --next: #ffdd00; --next-ink: #000000; --next-by: #000000; --next-label: #000000; --next-label-ink: #ffdd00; --rule: #000000;
+  --ks: #0a2285; --ks-ink: #ffffff; --qs: #00575c; --qs-ink: #ffffff;
+  --strip: #000000; --glide-a: #ffffff; --glide-b: #18c3d6;
+  --intro-bg: #ffdd00; --intro-ink: #000000; --wave: #000000; --dot-a: #000000; --dot-b: #ffffff;
+}
+:global([data-theme="black"]) .themed {
+  --bg: #000000; --ink: #ffffff; --by: #ffe100; --label: #ffe100; --label-ink: #000000;
+  --head: #000000; --head-ink: #ffffff; --head-rule: #ffe100;
+  --next: #000000; --next-ink: #ffffff; --next-by: #ffe100; --next-label: #ffe100; --next-label-ink: #000000; --rule: #ffe100;
+  --ks: #add3ff; --ks-ink: #000000; --qs: #1ff0c8; --qs-ink: #000000;
+  --strip: #ffe100; --glide-a: #ffffff; --glide-b: #1ff0c8;
+  --intro-bg: #000000; --intro-ink: #ffffff; --wave: #ffe100; --dot-a: #ffe100; --dot-b: #ffffff;
+}
+.themed { --intro-title: var(--intro-ink); --wave-size: 0.55vw; --wave-o: 1; --wave-end: 1.26; --stroke: 0.035em; }
+
+/* Photo and video brightness (data-boost). The curves are in Stage.tsx. */
+:global([data-boost="1"]) .boost { filter: url(#agenda-boost-1) saturate(1.08); }
+:global([data-boost="2"]) .boost { filter: url(#agenda-boost-2) saturate(1.16); }
+:global([data-boost="3"]) .boost { filter: url(#agenda-boost-3) saturate(1.24); }
+
+.ground { background: var(--bg); }
+.ground.intro { background: var(--intro-bg); }
+/* The drifting light is only for classic */
+.light, .spark { display: none; }
+:global([data-theme="classic"]) .light, :global([data-theme="classic"]) .spark { display: block; }
+:global([data-theme]:not([data-theme="classic"])) .markBox { display: none; }
+.introTitle { color: var(--intro-title); font-size: calc(3.2 * var(--u)); font-weight: 700; }
+:global([data-theme="classic"]) .introTitle { font-size: calc(2.4 * var(--u)); font-weight: 500; }
+.name { -webkit-text-stroke: var(--stroke) currentColor; }
+
+/* The bright themes keep moving at the bottom edge, and beside the logo: never behind text */
+.strip { position: absolute; inset: auto 0 0; height: calc(1.4 * var(--u)); overflow: hidden; background: var(--strip); }
+.glide { position: absolute; inset: 0 auto 0 0; width: 26vw; background: var(--glide-a); transform: translateX(-30vw); animation: glide 17s linear infinite; will-change: transform; }
+.glide + .glide { width: 9vw; background: var(--glide-b); animation-duration: 11s; animation-delay: -4s; }
+@keyframes glide { to { transform: translateX(104vw); } }
+:global([data-theme="classic"]) .strip, .intro .strip { display: none; }
+:global([data-theme]:not([data-theme="classic"])) .intro .spark[data-side] { --o: 1 !important; display: block; width: 1.8vw !important; height: 1.8vw !important; background: var(--dot-a); }
+:global([data-theme]:not([data-theme="classic"])) .intro .spark[data-side="b"] { width: 1.1vw !important; height: 1.1vw !important; background: var(--dot-b); }
+
+/* KS and QS numbers */
+.code { color: var(--ks-ink); background: var(--ks); }
+.code[data-gender="female"] { color: var(--qs-ink); background: var(--qs); }
+:global([data-theme="bands"]) .code { align-self: stretch; margin-inline: calc(-3.5 * var(--u)); padding-inline: calc(3.5 * var(--u)); }
+:global([data-theme="yellow"]) .code, :global([data-theme="black"]) .code { padding-inline: calc(2 * var(--u)); }
+:global([data-theme="white"]) .code { padding-block: 0; }
+
 /* The big screen's moving background and logo. Only transform and opacity move,
    so an old laptop can keep it smooth all day. */
 .light { position: absolute; border-radius: 50%; will-change: transform; }
@@ -23,10 +96,10 @@
 .seal { animation: arrive 1.6s cubic-bezier(0.2, 0.9, 0.25, 1) both, float 7s ease-in-out 1.6s infinite alternate; }
 @keyframes arrive { from { opacity: 0; transform: scale(0.55); } to { opacity: 1; transform: scale(1); } }
 @keyframes float { to { transform: translateY(-1.1vw) scale(1.025); } }
-.wave { position: absolute; inset: 0; border-radius: 50%; border: 0.18vw solid white; opacity: 0; animation: wave 5.4s ease-out infinite; }
+.wave { position: absolute; inset: 0; border-radius: 50%; border: var(--wave-size) solid var(--wave); opacity: 0; animation: wave 5.4s ease-out infinite; }
 .wave:nth-child(2) { animation-delay: 1.8s; }
 .wave:nth-child(3) { animation-delay: 3.6s; }
-@keyframes wave { 0% { transform: scale(0.98); opacity: 0.55; } 100% { transform: scale(2); opacity: 0; } }
+@keyframes wave { 0% { transform: scale(0.98); opacity: var(--wave-o); } 100% { transform: scale(var(--wave-end)); opacity: 0; } }
 .shine { position: absolute; inset: -20% 0; width: 32%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.75), transparent); transform: translateX(-160%); animation: shine 7s ease-in-out 2s infinite; }
 @keyframes shine { 0%, 55% { transform: translateX(-160%); } 85%, 100% { transform: translateX(430%); } }
 .write { animation: write 1.8s ease-out 0.9s both; }
@@ -35,5 +108,5 @@
 @keyframes after { from { opacity: 0; transform: translateY(1.2vw); } to { opacity: 1; transform: none; } }
 .hold, .hold * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) {
-  .light, .spark, .mark, .wave, .shine { animation: none; }
+  .light, .spark, .glide, .mark, .wave, .shine { animation: none; }
 }

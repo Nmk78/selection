@@ -56,8 +56,10 @@ export type Agenda = {
   /** Off by default: the performers have their own music */
   sound: boolean;
   playing: boolean;
-  /** Candidate number (KS / QS) where it differs from the order on the website */
-  numbers: Record<string, number>;
+  /** The look of the big screen (components/agenda/themes.ts) */
+  theme: string;
+  /** Brightens photos and videos for a weak projector: 0 (off) to 3 */
+  boost: number;
   /** Where each selection round is, so it carries on after the board was up */
   slides: Record<string, number>;
   /** One-off orders for the big screen; `n` goes up with each */
@@ -83,7 +85,8 @@ export function newAgenda(title: string, items: Item[]): Agenda {
     logoSeconds: 12,
     sound: false,
     playing: true,
-    numbers: {},
+    theme: "classic",
+    boost: 0,
     slides: {},
     command: { n: 0, type: "restart" },
     at: 0,
@@ -294,6 +297,26 @@ export function useAgendaKeys(enabled = true) {
 
 /** `slide` can be any whole number; this is the candidate it lands on */
 export const slideAt = (slide: number, count: number) => (count > 0 ? ((slide % count) + count) % count : 0);
+
+// The video chosen on a projector laptop. Kept apart from the agenda, so it can be
+// chosen before the admin has an agenda, and stays when they replace it.
+const MY_VIDEO = "pu_agenda_my_video";
+export function readMyVideo(): VideoRef | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(MY_VIDEO) ?? "null");
+    return v && typeof v.id === "string" && typeof v.name === "string" ? { id: v.id, name: v.name } : null;
+  } catch {
+    return null;
+  }
+}
+/** Puts it in place here only; the shared agenda doesn't change */
+export function setMyVideo(video: VideoRef) {
+  const old = readMyVideo();
+  localStorage.setItem(MY_VIDEO, JSON.stringify(video));
+  const now = read();
+  if (now) adoptAgenda({ ...now, videos: [video] });
+  if (old) void deleteVideo(old.id).catch(() => {});
+}
 
 // The dashboard says it's open in this browser, so the big screen here follows it
 // directly and not the internet

@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import { Doc } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { codeOf } from "@/components/agenda/useAgendaCandidates";
 import { cn } from "@/lib/utils";
 import { EmptyHint, SectionHeader, focusRing } from "./shared";
 
@@ -185,7 +186,9 @@ export default function CandidateManager({ onAdd, onEdit, hasActiveEvent, onGoTo
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-medium text-gray-900">{c.name}</span>
-                            <span className="block truncate text-xs text-gray-500">{c.major}</span>
+                            <span className="block truncate text-xs text-gray-500">
+                              {codeOf(c) ? <span className="font-semibold text-gray-700">{codeOf(c)}</span> : "No number yet"} · {c.major}
+                            </span>
                             <span className="block text-xs text-gray-500">
                               {c.carouselImages.length} gallery {c.carouselImages.length === 1 ? "photo" : "photos"}
                             </span>

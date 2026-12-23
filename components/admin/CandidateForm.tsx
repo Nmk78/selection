@@ -35,6 +35,7 @@ interface FormData {
   hobbies: string[];
   profileImage: string | null;
   carouselImages: string[];
+  number: string;
 }
 
 const EMPTY: FormData = {
@@ -48,6 +49,7 @@ const EMPTY: FormData = {
   hobbies: [],
   profileImage: null,
   carouselImages: [],
+  number: "",
 };
 
 const labelClass = "text-sm font-normal text-gray-700";
@@ -95,6 +97,7 @@ export default function CandidateForm({ closeModal, candidateId, onDirtyChange }
         hobbies: candidate.hobbies,
         profileImage: candidate.profileImage,
         carouselImages: candidate.carouselImages,
+        number: candidate.number === undefined ? "" : String(candidate.number),
       };
       setFormData(initialData);
       setOriginalData(initialData);
@@ -206,12 +209,14 @@ export default function CandidateForm({ closeModal, candidateId, onDirtyChange }
       hobbies: formData.hobbies,
     };
 
+    const number = formData.number.trim() === "" ? null : parseInt(formData.number, 10);
+
     setLoading(true);
     try {
       if (!candidateId) {
-        await createCandidateMutation(payload);
+        await createCandidateMutation({ ...payload, number: number ?? undefined });
       } else {
-        await updateCandidateMutation({ id: candidateId as Id<"candidates">, ...payload });
+        await updateCandidateMutation({ id: candidateId as Id<"candidates">, ...payload, number });
       }
       saved.current = true;
 
@@ -311,6 +316,14 @@ export default function CandidateForm({ closeModal, candidateId, onDirtyChange }
                 </Label>
               ))}
             </RadioGroup>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="number" className={labelClass}>
+              {formData.gender === "male" ? "KS number" : "QS number"} <span className="text-gray-400">optional</span>
+            </Label>
+            <Input id="number" name="number" type="number" inputMode="numeric" min="1" max="999" step="1" value={formData.number} onChange={handleInputChange} className={cn(inputClass, "sm:max-w-[10rem]")} aria-describedby="number-help" />
+            <p id="number-help" className="text-xs text-gray-500">Leave it empty if it isn&apos;t decided yet. You can add it later.</p>
           </div>
 
           <div className="grid grid-cols-3 gap-3 sm:gap-5">

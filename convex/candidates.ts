@@ -451,6 +451,50 @@ export const getAllImages = query({
   },
 });
 
+// KS / QS numbers (King Selection, Queen Selection), counted per gender. They are
+// optional, and two candidates may share one for a moment while an admin swaps
+// numbers; the dashboard warns about it.
+function checkNumber(n?: number | null) {
+  if (n !== undefined && n !== null && (!Number.isInteger(n) || n < 1 || n > 999)) {
+    throw new Error("The KS / QS number must be a whole number from 1 to 999.");
+  }
+}
+
+export const setNumber = mutation({
+  args: { id: v.id("candidates"), number: v.union(v.number(), v.null()) },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    checkNumber(args.number);
+    if (!(await ctx.db.get(args.id))) throw new Error("Candidate not found");
+    await ctx.db.patch(args.id, { number: args.number ?? undefined });
+  },
+});
+
+/** Gives everyone in the live event without a number the next free one, in the order they were added */
+export const numberTheRest = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const room = await getActiveRoom(ctx);
+    if (!room) throw new Error("No active room!");
+    const all = await ctx.db
+      .query("candidates")
+      .withIndex("by_roomId", (q) => q.eq("roomId", room._id))
+      .collect();
+    for (const gender of ["male", "female"] as const) {
+      const group = all.filter((c) => c.gender === gender).sort((a, b) => a._creationTime - b._creationTime);
+      const taken = new Set(group.map((c) => c.number));
+      let next = 1;
+      for (const c of group) {
+        if (c.number !== undefined) continue;
+        while (taken.has(next)) next++;
+        taken.add(next);
+        await ctx.db.patch(c._id, { number: next });
+      }
+    }
+  },
+});
+
 // Create candidate
 export const create = mutation({
   args: {
@@ -464,9 +508,11 @@ export const create = mutation({
     age: v.number(),
     weight: v.number(),
     hobbies: v.array(v.string()),
+    number: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
+    checkNumber(args.number);
     const activeMetadata = await ctx.db
       .query("metadata")
       .withIndex("by_active", (q) => q.eq("active", true))
@@ -507,6 +553,7 @@ export const create = mutation({
       age: args.age,
       weight: args.weight,
       hobbies: args.hobbies,
+      number: args.number,
     });
 
     return await ctx.db.get(id);
@@ -527,9 +574,12 @@ export const update = mutation({
     age: v.number(),
     weight: v.number(),
     hobbies: v.array(v.string()),
+    // null takes the number away; left out, it stays as it is
+    number: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
+    checkNumber(args.number);
     const { id, ...data } = args;
 
     const existing = await ctx.db.get(id);
@@ -552,6 +602,7 @@ export const update = mutation({
       age: data.age,
       weight: data.weight,
       hobbies: data.hobbies,
+      ...(data.number !== undefined && { number: data.number ?? undefined }),
     });
 
     return await ctx.db.get(id);

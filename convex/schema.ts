@@ -75,6 +75,8 @@ export default defineSchema({
     age: v.number(),
     weight: v.number(),
     hobbies: v.array(v.string()),
+    // KS / QS number, by gender. Optional: often decided after they are added
+    number: v.optional(v.number()),
   })
     .index("by_roomId", ["roomId"])
     .index("by_slug", ["slug"])

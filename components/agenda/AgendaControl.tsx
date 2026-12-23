@@ -25,8 +25,11 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
+import { useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import Photo from "@/components/site/Photo";
-import { ConfirmDialog, Dot, EmptyHint, ErrorNote, Panel, SectionHeader, SkeletonRows, focusRing } from "@/components/admin/shared";
+import { ConfirmDialog, Dot, EmptyHint, ErrorNote, Panel, SectionHeader, SkeletonRows, focusRing, serverMessage } from "@/components/admin/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -60,8 +63,9 @@ import {
   writeAgendaFile,
 } from "@/lib/agenda";
 import { cn } from "@/lib/utils";
+import ThemePicker from "./ThemePicker";
 import { useShared } from "./useAgendaSync";
-import { type AgendaCandidate, codeOf, numberOf, peopleOf, useAgendaCandidates } from "./useAgendaCandidates";
+import { type AgendaCandidate, codeOf, peopleOf, useAgendaCandidates } from "./useAgendaCandidates";
 
 type Data = ReturnType<typeof useAgendaCandidates>;
 
@@ -184,12 +188,12 @@ export default function AgendaControl() {
             <details open={setUp} onToggle={(e) => setSetUp(e.currentTarget.open)} className="group">
               <summary className={cn("flex w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm font-semibold text-gray-900 [&::-webkit-details-marker]:hidden", focusRing)}>
                 <ChevronDown className="h-4 w-4 text-gray-500 transition-transform group-open:rotate-180" aria-hidden />
-                How to Vote video and candidate numbers
-                {agenda.videos.length === 0 && <span className="font-normal text-amber-800">No video chosen</span>}
+                Look, video and candidate numbers
               </summary>
               <div className="mt-3 grid grid-cols-1 items-start gap-4">
+                <LookPanel agenda={agenda} />
                 <VideosPanel agenda={agenda} />
-                <NumbersPanel agenda={agenda} data={data} />
+                <NumbersPanel data={data} />
               </div>
             </details>
             <ol ref={list} className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
@@ -240,7 +244,7 @@ export default function AgendaControl() {
         open={incoming !== null}
         onOpenChange={(o) => !o && setIncoming(null)}
         title={`Replace the agenda with ${incoming?.items.length ?? 0} sections?`}
-        description="The new agenda starts from its first section. The shared videos and candidate numbers are kept; changes made to sections here are lost."
+        description="The new agenda starts from its first section. The shared videos and the look are kept; changes made to sections here are lost."
         confirmLabel="Replace"
         onConfirm={() => {
           if (!incoming) return;
@@ -262,7 +266,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
   const now = agenda.items[at];
   const next = agenda.items[at + 1];
   const { phase } = agenda.pos;
-  const people = peopleOf(agenda, now, data);
+  const people = peopleOf(now, data);
   const person = people[slideAt(agenda.slides[now.id] ?? 0, people.length)];
   const rounds = now.middle === "candidates";
   const on = phase === "middle";
@@ -313,7 +317,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         {now.by && <p className="text-sm leading-relaxed text-gray-700">{now.by}</p>}
         {on && person && (
           <p className="mt-1 text-sm font-medium text-gray-900">
-            {codeOf(agenda, person)} · {person.name}
+            {[codeOf(person), person.name].filter(Boolean).join(" · ")}
           </p>
         )}
         {on && rounds && !person && <p className="mt-1 text-xs text-amber-800">Nobody to show yet, so the agenda stays up.</p>}
@@ -365,7 +369,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         </p>
         <p className="mt-1">
           {sent
-            ? "Open the big screen page on any phone or laptop and it follows along. Your video plays only on this one; the others show the logo."
+            ? "On the projector's laptop, open the big screen page with the link below. It follows everything you do here."
             : "This laptop's big screen isn't affected. The others catch up when the internet is back."}
         </p>
         <Button
@@ -404,7 +408,10 @@ function VideosPanel({ agenda }: { agenda: Agenda }) {
   const { videos } = agenda;
   const acts = agenda.items.filter(isAct);
   return (
-    <Panel title="How to Vote video" description="Plays from this laptop after the animated logo, so it uses no internet. The agenda pauses it; the next song carries on from there.">
+    <Panel title="How to Vote video" description="It plays from the laptop that shows it, never from the internet. The agenda pauses it; the next song carries on from there.">
+      <p className="mb-3 rounded-md bg-candidate-male-50 px-3 py-2 text-xs leading-relaxed text-gray-800">
+        Is the projector on another laptop? Open the big screen page on it and it asks for the video. Below is only for a big screen on this laptop.
+      </p>
       {videos.length > 0 && (
         <ul className="mb-3 space-y-3">
           {videos.map((v) => (
@@ -454,41 +461,99 @@ function VideosPanel({ agenda }: { agenda: Agenda }) {
   );
 }
 
-function NumbersPanel({ agenda, data }: { agenda: Agenda; data: Data }) {
+function LookPanel({ agenda }: { agenda: Agenda }) {
+  return (
+    <Panel title="Look of the big screen" description="Changes on every screen straight away. In a bright room, try the light and high-contrast ones first.">
+      <ThemePicker
+        theme={agenda.theme}
+        boost={agenda.boost}
+        onTheme={(theme) => updateAgenda((a) => ({ ...a, theme }))}
+        onBoost={(boost) => updateAgenda((a) => ({ ...a, boost }))}
+      />
+    </Panel>
+  );
+}
+
+function NumbersPanel({ data }: { data: Data }) {
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const setNumber = useMutation(api.candidates.setNumber);
+  const numberTheRest = useMutation(api.candidates.numberTheRest);
   const list = data?.list ?? [];
-  const clash = (["male", "female"] as const).some((g) => {
-    const n = list.filter((c) => c.gender === g).map((c) => numberOf(agenda, c));
-    return new Set(n).size < n.length;
-  });
+  const missing = list.filter((c) => c.number === undefined).length;
+  const codes = list.map(codeOf).filter(Boolean);
+  const clash = codes.find((c, i) => codes.indexOf(c) !== i);
+  const run = async (work: Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    await work.catch((e) => setError(serverMessage(e)));
+    setBusy(false);
+  };
   return (
     <Panel
-      title="Candidate numbers"
-      description="KS and QS numbers follow the order on the website. Check them against the real ones."
+      title="KS and QS numbers"
+      description={!data ? "Loading…" : missing === 0 ? "Every candidate has a number." : `${missing} of ${list.length} candidates have no number yet. They are shown with just their name.`}
       action={
         <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Done" : "Check"}
+          {open ? "Done" : "Edit"}
         </Button>
       }
-      bodyClassName={open || clash ? undefined : "hidden"}
+      bodyClassName={cn("space-y-3", !open && !clash && !error && "hidden")}
     >
-      {clash && <ErrorNote className={cn(open && "mb-3")}>Two candidates have the same number.</ErrorNote>}
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {clash && <ErrorNote>Two candidates are {clash}.</ErrorNote>}
+      {open && missing > 0 && (
+        <div>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(numberTheRest({}))}>
+            {busy ? <Loader2 className="animate-spin" /> : <ListOrdered />} Number the rest in order
+          </Button>
+          <p className="mt-1.5 text-xs text-gray-600">Uses the order they were added to the website.</p>
+        </div>
+      )}
       {open && (
         <ul className="space-y-2">
           {[...list]
             .sort((a, b) => (a.gender === b.gender ? a.place - b.place : a.gender === "male" ? -1 : 1))
             .map((c) => (
               <li key={c._id}>
-                <label className="flex items-center gap-2 text-sm">
-                  <span className="w-6 shrink-0 font-semibold text-gray-700">{c.gender === "male" ? "KS" : "QS"}</span>
-                  <NumberInput value={numberOf(agenda, c)} min={1} max={999} onChange={(n) => updateAgenda((a) => ({ ...a, numbers: { ...a.numbers, [c._id]: n } }))} />
-                  <span className="min-w-0 truncate text-gray-900">{c.name}</span>
-                </label>
+                <NumberField candidate={c} onSave={(number) => run(setNumber({ id: c._id as Id<"candidates">, number }))} />
               </li>
             ))}
         </ul>
       )}
     </Panel>
+  );
+}
+
+/** One candidate's number; saved when leaving the field or pressing Enter. Empty takes it away. */
+function NumberField({ candidate: c, onSave }: { candidate: AgendaCandidate; onSave: (n: number | null) => Promise<void> }) {
+  const [text, setText] = useState<string | null>(null);
+  const saved = c.number === undefined ? "" : String(c.number);
+  const save = async () => {
+    if (text !== null && text.trim() !== saved) {
+      const n = Number(text);
+      await onSave(text.trim() === "" ? null : n);
+    }
+    setText(null);
+  };
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <span className="w-6 shrink-0 font-semibold text-gray-700">{c.gender === "male" ? "KS" : "QS"}</span>
+      <Input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={999}
+        placeholder="–"
+        value={text ?? saved}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        className="h-9 w-20 shrink-0"
+      />
+      <span className="min-w-0 truncate text-gray-900">{c.name}</span>
+    </label>
   );
 }
 
@@ -512,7 +577,7 @@ function Row({
   const nowAt = indexOfNow(agenda);
   const isNow = at === nowAt;
   const { icon: Icon, short } = MIDDLE[item.middle];
-  const count = peopleOf(agenda, item, data).length;
+  const count = peopleOf(item, data).length;
   const empty = item.middle === "candidates" && data && count === 0;
 
   return (
@@ -567,7 +632,7 @@ function Row({
             <Choices value={item.middle} options={Object.entries(MIDDLE).map(([v, m]) => [v as Middle, m.label])} onChange={(middle) => change(item.id, { middle })} />
           </fieldset>
           {item.middle === "video" && <OwnVideo item={item} />}
-          {item.middle === "candidates" && <WhoField agenda={agenda} item={item} data={data} />}
+          {item.middle === "candidates" && <WhoField item={item} data={data} />}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-sm text-gray-700">
               Place in the agenda
@@ -717,11 +782,11 @@ function NumberInput({ value, min = 0, max, onChange }: { value: number; min?: n
   );
 }
 
-function WhoField({ agenda, item, data }: { agenda: Agenda; item: Item; data: Data }) {
+function WhoField({ item, data }: { item: Item; data: Data }) {
   if (!data) return <SkeletonRows rows={2} />;
   const toggle = (c: AgendaCandidate) =>
     change(item.id, { picked: item.picked.includes(c._id) ? item.picked.filter((x) => x !== c._id) : [...item.picked, c._id] });
-  const everyone = peopleOf(agenda, { ...item, group: "all" }, data);
+  const everyone = peopleOf({ ...item, group: "all" }, data);
   return (
     <div>
       <span className={fieldLabel}>Who is shown</span>
@@ -751,7 +816,7 @@ function WhoField({ agenda, item, data }: { agenda: Agenda; item: Item; data: Da
                   </span>
                 )}
                 <span className="block truncate px-2 py-1.5 text-xs text-gray-800">
-                  {codeOf(agenda, c)} · {c.name}
+                  {[codeOf(c), c.name].filter(Boolean).join(" · ")}
                 </span>
               </button>
             );
