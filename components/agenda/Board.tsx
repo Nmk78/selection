@@ -106,7 +106,7 @@ function BoldLine({ label, item, big, next }: { label: string; item: Item; big: 
 }
 
 /** A selection round: one candidate at a time, with their KS / QS number */
-export function Round({ item, agenda, people, photos }: { item: Item; agenda: Agenda; people: AgendaCandidate[]; photos: Record<string, string> }) {
+export function Round({ item, agenda, people, photos }: { item: Item; agenda: Agenda; people: AgendaCandidate[]; photos: Record<string, string[]> }) {
   const slide = agenda.slides[item.id] ?? 0;
   // The dashboard moves the round on. Should it go quiet (closed, or this device
   // lost the internet), this screen goes on by itself until it hears from it again.
@@ -126,18 +126,9 @@ export function Round({ item, agenda, people, photos }: { item: Item; agenda: Ag
   return (
     <div className={cn("absolute inset-0 z-10 flex portrait:flex-col motion-safe:animate-in motion-safe:fade-in motion-safe:duration-700", bold && css.themed)}>
       <div className={cn("relative h-full w-[44%] shrink-0 overflow-hidden portrait:h-[54%] portrait:w-full", css.boost)}>
-        {people.map((p, i) => (
-          <Picture
-            key={p._id}
-            src={photos[p._id]}
-            className={cn(
-              "absolute inset-0 h-full w-full transition-[opacity,transform] duration-1000 ease-out motion-reduce:transition-none",
-              i === at ? "scale-100 opacity-100" : "scale-105 opacity-0"
-            )}
-          />
-        ))}
+        <Slideshow key={people.length} who={c._id} photos={photos[c._id]} playing={agenda.playing} seconds={item.seconds} />
       </div>
-      <div className={cn("flex min-w-0 flex-1 flex-col", bold ? "pb-[calc(2.8*var(--u))] text-[color:var(--ink)]" : "px-[calc(4.5*var(--u))] py-[calc(3.6*var(--u))]")}>
+      <div className={cn("flex min-w-0 flex-1 flex-col", bold ? "pb-[calc(4.2*var(--u))] text-[color:var(--ink)]" : "px-[calc(4.5*var(--u))] pb-[calc(4.2*var(--u))] pt-[calc(3.6*var(--u))]")}>
         <p
           className={cn(
             "line-clamp-1 shrink-0 leading-[1.8]",
@@ -154,12 +145,10 @@ export function Round({ item, agenda, people, photos }: { item: Item; agenda: Ag
           <div key={c._id} className="flex min-h-0 flex-1 flex-col justify-center motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-8 motion-safe:duration-700">
             {/* No number yet: just the name */}
             {codeOf(c) && (
-              <p className={cn("text-[length:calc(11*var(--u))] font-bold leading-none tracking-normal tabular-nums", c.gender === "male" ? "text-candidate-male-300" : "text-candidate-female-300")}>
-                {codeOf(c)}
-              </p>
+              <p className={cn("text-[length:calc(4*var(--u))] font-bold leading-none tabular-nums", c.gender === "male" ? "text-candidate-male-300" : "text-candidate-female-300")}>{codeOf(c)}</p>
             )}
-            <h1 className={cn("mt-[calc(2*var(--u))] line-clamp-2 text-balance break-words font-bold leading-[1.35]", c.name.length > 20 ? "text-[length:calc(3.8*var(--u))]" : "text-[length:calc(4.8*var(--u))]")}>{c.name}</h1>
-            <p className="mt-[calc(0.6*var(--u))] text-[length:calc(2.2*var(--u))] leading-[1.6] text-white/85">{c.major}</p>
+            <h1 className={cn("mt-[calc(1.4*var(--u))] line-clamp-3 text-balance break-words pb-[0.1em] font-bold", nameSize(c.name))}>{c.name}</h1>
+            <p className="mt-[calc(0.6*var(--u))] text-[length:calc(2.6*var(--u))] leading-[1.6] text-white/85">{c.major}</p>
           </div>
         )}
         {people.length > 1 && (
@@ -172,7 +161,7 @@ export function Round({ item, agenda, people, photos }: { item: Item; agenda: Ag
                   i !== at ? "opacity-50" : bold ? "opacity-100 ring-[length:calc(0.45*var(--u))] ring-[color:var(--ink)]" : "opacity-100 ring-[length:calc(0.25*var(--u))] ring-white"
                 )}
               >
-                <Picture src={photos[p._id]} className={cn("relative h-full w-full", css.boost)} />
+                <Picture src={photos[p._id]?.[0]} className={cn("relative h-full w-full", css.boost)} />
               </li>
             ))}
           </ul>
@@ -182,29 +171,53 @@ export function Round({ item, agenda, people, photos }: { item: Item; agenda: Ag
   );
 }
 
+/** The name is the largest thing on the screen, as large as it fits */
+function nameSize(name: string) {
+  const n = name.length;
+  return cn(
+    n > 24 ? "text-[length:calc(5.8*var(--u))]" : n > 18 ? "text-[length:calc(6.8*var(--u))]" : n > 11 ? "text-[length:calc(8.2*var(--u))]" : "text-[length:calc(9.6*var(--u))]",
+    // Stacked Burmese letters need taller lines
+    /^[\x20-\x7e]*$/.test(name) ? "leading-[1.2]" : "leading-[1.5]"
+  );
+}
+
 function BoldPerson({ c }: { c: AgendaCandidate }) {
   const code = codeOf(c);
-  const long = c.name.length > 18;
   return (
     <div className="flex min-h-0 flex-1 flex-col items-start justify-center px-[calc(3.5*var(--u))] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-8 motion-safe:duration-700">
-      {/* No number yet: just the name, larger */}
+      {/* No number yet: just the name */}
       {code && (
-        <p data-gender={c.gender} className={cn("whitespace-nowrap py-[calc(1.2*var(--u))] text-[length:calc(12*var(--u))] portrait:text-[length:calc(10.5*var(--u))] font-extrabold leading-none tracking-normal tabular-nums", css.code)}>
+        <p data-gender={c.gender} className={cn("whitespace-nowrap py-[calc(0.6*var(--u))] text-[length:calc(4.4*var(--u))] font-extrabold leading-none tabular-nums", css.code)}>
           {code}
         </p>
       )}
-      <h1
-        className={cn(
-          "line-clamp-2 text-balance break-words pb-[0.1em] font-extrabold leading-[1.5]",
-          code ? "mt-[calc(1*var(--u))]" : "portrait:line-clamp-3",
-          code ? (long ? "text-[length:calc(4.2*var(--u))]" : "text-[length:calc(5.4*var(--u))]") : long ? "text-[length:calc(6*var(--u))]" : "text-[length:calc(7.4*var(--u))]"
-        )}
-      >
-        {c.name}
-      </h1>
-      <p className="line-clamp-2 text-[length:calc(3*var(--u))] font-bold leading-[1.6]">{c.major}</p>
+      <h1 className={cn("line-clamp-3 text-balance break-words pb-[0.1em] font-extrabold", code && "mt-[calc(1.4*var(--u))]", nameSize(c.name))}>{c.name}</h1>
+      <p className="mt-[calc(0.4*var(--u))] line-clamp-2 text-[length:calc(3*var(--u))] font-bold leading-[1.6]">{c.major}</p>
     </div>
   );
+}
+
+/** One candidate's photos, one after another. Each fades in over the last, so there is never a gap. */
+function Slideshow({ who, photos, playing, seconds }: { who: string; photos?: string[]; playing: boolean; seconds: number }) {
+  const count = photos?.length ?? 0;
+  const [slide, setSlide] = useState({ who, n: 0 });
+  const n = slide.who === who ? slide.n : 0;
+  // Spread over the candidate's time, but never a flicker
+  const each = Math.max(2500, seconds > 0 && count > 0 ? (seconds * 1000) / count : 3000);
+  useEffect(() => {
+    if (!playing || count < 2) return;
+    const id = setTimeout(() => setSlide({ who, n: n + 1 }), each);
+    return () => clearTimeout(id);
+  }, [playing, count, who, n, each]);
+
+  const src = count > 0 ? photos![n % count] : undefined;
+  const top = `${who} ${src ?? ""}`;
+  const [layers, setLayers] = useState([{ id: 0, key: top, src }]);
+  const last = layers[layers.length - 1];
+  if (last.key !== top) setLayers([last, { id: last.id + 1, key: top, src }]);
+  return layers.map((l, i) => (
+    <Picture key={l.id} src={l.src} className={cn("absolute inset-0 h-full w-full", i > 0 && "motion-safe:animate-in motion-safe:fade-in motion-safe:duration-1000")} />
+  ));
 }
 
 /** A candidate's photo. Until it can be shown, the university logo is in its place, never an empty box. */

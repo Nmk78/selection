@@ -24,7 +24,7 @@ export default function StagePreview({ agenda, people }: { agenda: Agenda; peopl
   const round = middle && now.middle === "candidates" && people.length > 0;
   const logo = middle && (now.middle === "logo" || now.middle === "video");
   const photos = useMemo(
-    () => Object.fromEntries(people.map((c) => [c._id, getImageProps({ src: c.profileImage, alt: "", width: 128, height: 171 }).props.src])),
+    () => Object.fromEntries(people.map((c) => [c._id, [getImageProps({ src: c.profileImage, alt: "", width: 128, height: 171 }).props.src]])),
     [people]
   );
 
@@ -40,8 +40,8 @@ export default function StagePreview({ agenda, people }: { agenda: Agenda; peopl
       <div aria-hidden className="pointer-events-none absolute inset-0">
         {logo ? (
           <div className={cn("absolute inset-0 flex flex-col items-center justify-center text-center text-[color:var(--intro-ink)]", css.themed)}>
-            <Seal className="w-[calc(21*var(--u))]" />
-            <p className="mt-[calc(1.5*var(--u))] font-quindelia text-[length:calc(6.4*var(--u))] leading-[1.3]">PU Selection</p>
+            <Seal className="w-[calc(34*var(--u))]" />
+            {agenda.title && <p className={cn("mt-[calc(3.6*var(--u))] max-w-[84%] leading-[1.8]", css.introTitle)}>{agenda.title}</p>}
           </div>
         ) : round ? (
           <Round key={now.id} item={now} agenda={agenda} people={people} photos={photos} />

@@ -4,7 +4,7 @@
    ink on bg, by and next-by: at least 12:1. Labels and KS / QS numbers: at least 7:1. */
 :global([data-theme="classic"]) .themed {
   --bg: hsl(var(--candidate-male-900)); --ink: white; --intro-bg: var(--bg); --intro-ink: white; --intro-title: rgb(255 255 255 / 0.9);
-  --wave: white; --wave-size: 0.18vw; --wave-o: 0.55; --wave-end: 2; --stroke: 0;
+  --wave: white; --wave-size: 0.14vw; --wave-o: 0.45; --wave-end: 1.3; --stroke: 0;
 }
 :global([data-theme="white"]) .themed, :global([data-theme="white-xl"]) .themed {
   --bg: #ffffff; --ink: #000000; --by: #000000; --label: #0a2f9e; --label-ink: #ffffff;
@@ -54,7 +54,7 @@
   --strip: #ffe100; --glide-a: #ffffff; --glide-b: #18c3d6;
   --intro-bg: #000000; --intro-ink: #ffffff; --wave: #ffe100; --dot-a: #ffe100; --dot-b: #ffffff;
 }
-.themed { --intro-title: var(--intro-ink); --wave-size: 0.55vw; --wave-o: 1; --wave-end: 1.26; --stroke: 0.035em; }
+.themed { --intro-title: var(--intro-ink); --wave-size: 0.3vw; --wave-o: 0.7; --wave-end: 1.2; --stroke: 0.035em; }
 
 /* Photo and video brightness (data-boost). The curves are in Stage.tsx. */
 :global([data-boost="1"]) .boost { filter: url(#agenda-boost-1) saturate(1.08); }
@@ -67,8 +67,8 @@
 .light, .spark { display: none; }
 :global([data-theme="classic"]) .light, :global([data-theme="classic"]) .spark { display: block; }
 :global([data-theme]:not([data-theme="classic"])) .markBox { display: none; }
-.introTitle { color: var(--intro-title); font-size: calc(3.2 * var(--u)); font-weight: 700; }
-:global([data-theme="classic"]) .introTitle { font-size: calc(2.4 * var(--u)); font-weight: 500; }
+.introTitle { color: var(--intro-title); font-size: calc(2.6 * var(--u)); font-weight: 700; }
+:global([data-theme="classic"]) .introTitle { font-size: calc(2.2 * var(--u)); font-weight: 500; }
 .name { -webkit-text-stroke: var(--stroke) currentColor; }
 
 /* The bright themes keep moving at the bottom edge, and beside the logo: never behind text */
@@ -90,7 +90,7 @@
 .code { color: var(--ks-ink); background: var(--ks); }
 .code[data-gender="female"] { color: var(--qs-ink); background: var(--qs); }
 :global([data-theme="bands"]) .code { align-self: stretch; margin-inline: calc(-3.5 * var(--u)); padding-inline: calc(3.5 * var(--u)); }
-:is(:global([data-theme="yellow"]), :global([data-theme="black"]), :global([data-theme="black-xl"]), :global([data-theme="blue"]), :global([data-theme="split"])) .code { padding-inline: calc(2 * var(--u)); }
+:is(:global([data-theme="yellow"]), :global([data-theme="black"]), :global([data-theme="black-xl"]), :global([data-theme="blue"]), :global([data-theme="split"])) .code { padding-inline: calc(1 * var(--u)); }
 :global([data-theme="white"]) .code, :global([data-theme="white-xl"]) .code { padding-block: 0; }
 
 /* The big screen's moving background and logo. Only transform and opacity move,
@@ -115,20 +115,17 @@
 @keyframes breathe { from { transform: scale(1); } to { transform: scale(1.07); } }
 
 /* The logo intro. Everything stops with .hold and carries on without it. */
-.seal { animation: arrive 1.6s cubic-bezier(0.2, 0.9, 0.25, 1) both, float 7s ease-in-out 1.6s infinite alternate; }
-@keyframes arrive { from { opacity: 0; transform: scale(0.55); } to { opacity: 1; transform: scale(1); } }
-@keyframes float { to { transform: translateY(-1.1vw) scale(1.025); } }
-.wave { position: absolute; inset: 0; border-radius: 50%; border: var(--wave-size) solid var(--wave); opacity: 0; animation: wave 5.4s ease-out infinite; }
-.wave:nth-child(2) { animation-delay: 1.8s; }
-.wave:nth-child(3) { animation-delay: 3.6s; }
+.seal { animation: arrive 1.8s cubic-bezier(0.2, 0.8, 0.2, 1) both, rest 6s ease-in-out 1.8s infinite alternate; }
+@keyframes arrive { from { opacity: 0; transform: scale(0.93); } to { opacity: 1; transform: scale(1); } }
+@keyframes rest { to { transform: scale(1.022); } }
+.wave { position: absolute; inset: 0; border-radius: 50%; border: var(--wave-size) solid var(--wave); opacity: 0; animation: wave 8s ease-out 1.8s infinite; }
+.wave:nth-child(2) { animation-delay: 5.8s; }
 @keyframes wave { 0% { transform: scale(0.98); opacity: var(--wave-o); } 100% { transform: scale(var(--wave-end)); opacity: 0; } }
-.shine { position: absolute; inset: -20% 0; width: 32%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.75), transparent); transform: translateX(-160%); animation: shine 7s ease-in-out 2s infinite; }
+.shine { position: absolute; inset: -20% 0; width: 32%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.75), transparent); transform: translateX(-160%); animation: shine 11s ease-in-out 3s infinite; }
 @keyframes shine { 0%, 55% { transform: translateX(-160%); } 85%, 100% { transform: translateX(430%); } }
-.write { animation: write 1.8s ease-out 0.9s both; }
-@keyframes write { from { clip-path: inset(-30% 100% -30% -5%); } to { clip-path: inset(-30% -5% -30% -5%); } }
-.after { animation: after 1.2s ease-out 2.2s both; }
+.after { animation: after 1.4s ease-out 1.2s both; }
 @keyframes after { from { opacity: 0; transform: translateY(1.2vw); } to { opacity: 1; transform: none; } }
 .hold, .hold * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) {
-  .light, .spark, .glide, .mark, .wave, .shine { animation: none; }
+  .light, .spark, .glide, .mark, .wave, .shine, .seal { animation: none; }
 }

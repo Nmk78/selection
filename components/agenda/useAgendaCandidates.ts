@@ -11,6 +11,8 @@ export type AgendaCandidate = {
   major: string;
   gender: "male" | "female";
   profileImage: string;
+  /** Every photo on the website, the profile photo first */
+  photos?: string[];
   /** Place among the men or women, in the order they were added to the website */
   place: number;
   /** Their KS / QS number, once an admin has set it */
@@ -37,7 +39,11 @@ export function useAgendaCandidates(): Kept | undefined {
     const count = { male: 0, female: 0 };
     const list = [...live]
       .sort((a, b) => a._creationTime - b._creationTime)
-      .map(({ _id, name, major, gender, profileImage, number }) => ({ _id, name, major, gender, profileImage, number, place: ++count[gender] }));
+      .map(({ _id, name, major, gender, profileImage, carouselImages, number }) => ({
+        _id, name, major, gender, profileImage, number,
+        photos: [...new Set([profileImage, ...carouselImages])].filter(Boolean),
+        place: ++count[gender],
+      }));
     return { list, finalists };
   }, [server]);
   useEffect(() => {
@@ -73,22 +79,32 @@ export function peopleOf(item: Item, data?: Kept): AgendaCandidate[] {
     .sort(inOrder);
 }
 
+const photosOf = (c: AgendaCandidate) => (c.photos?.length ? c.photos : [c.profileImage]);
+/** How many photos a screen of this size loads */
+export const countPhotos = (list?: AgendaCandidate[]) => (list ?? []).reduce((n, c) => n + (isLarge() ? photosOf(c).length : 1), 0);
+
 /** A laptop or projector, not a phone */
 export const isLarge = () => typeof window === "undefined" || Math.max(window.innerWidth, window.innerHeight) > 1000;
 
 // Up to 1200 px wide for a projector or laptop, 640 for a phone
-const sourceOf = (c: AgendaCandidate, large: boolean) =>
-  getImageProps({ src: c.profileImage, alt: "", width: large ? 1200 : 320, height: large ? 1600 : 427 }).props.src;
+const sourceOf = (photo: string, large: boolean) =>
+  getImageProps({ src: photo, alt: "", width: large ? 1200 : 320, height: large ? 1600 : 427 }).props.src;
 
 // Downloads every candidate photo as soon as the big screen opens, and keeps the
 // files in this browser: showing one never waits for the internet, even after a
-// reload. Gives an address per candidate. A photo that's here stays, whatever else
+// reload. Gives each candidate's photos that are here, in order; everyone's first
+// photo is fetched before anyone's second, and phones get only the first. A photo that's here stays, whatever else
 // changes; failed ones are tried again, from the original file if need be.
-export function usePhotos(list?: AgendaCandidate[]): Record<string, string> {
+export function usePhotos(list?: AgendaCandidate[]): Record<string, string[]> {
   const [urls, setUrls] = useState<Record<string, string>>({}); // by source
   const have = useRef(new Map<string, string>());
   const large = isLarge();
-  const wanted = list?.map((c) => `${sourceOf(c, large)} ${c.profileImage}`).join("\n") ?? "";
+  const all = useMemo(() => {
+    const deck = (list ?? []).map((c) => photosOf(c).slice(0, large ? undefined : 1));
+    const rounds = Math.max(0, ...deck.map((d) => d.length));
+    return Array.from({ length: rounds }, (_, n) => deck.flatMap((d) => d[n] ?? [])).flat();
+  }, [list, large]);
+  const wanted = all.map((photo) => `${sourceOf(photo, large)} ${photo}`).join("\n");
 
   useEffect(() => {
     if (!wanted) return;
@@ -153,10 +169,9 @@ export function usePhotos(list?: AgendaCandidate[]): Record<string, string> {
   }, []);
 
   return useMemo(() => {
-    const byId: Record<string, string> = {};
+    const byId: Record<string, string[]> = {};
     list?.forEach((c) => {
-      const url = urls[sourceOf(c, large)];
-      if (url) byId[c._id] = url;
+      byId[c._id] = photosOf(c).flatMap((photo) => urls[sourceOf(photo, large)] ?? []);
     });
     return byId;
   }, [list, urls, large]);

@@ -17,7 +17,7 @@ import { useAgendaFollow } from "./useAgendaSync";
 import { Board, Round } from "./Board";
 import { Backdrop, LogoIntro, LogoOnError, Programme, type ShowStatus } from "./Stage";
 import { themeOf } from "./themes";
-import { isLarge, peopleOf, useAgendaCandidates, usePhotos } from "./useAgendaCandidates";
+import { countPhotos, isLarge, peopleOf, useAgendaCandidates, usePhotos } from "./useAgendaCandidates";
 
 // What the projector shows, and any other device with this page open. Sizes are in
 // --u, one hundredth of the width (about double that on an upright phone).
@@ -59,8 +59,10 @@ function Screen() {
   // near, to spare the hall's internet
   const near = !other.current || isLarge() || now?.middle === "candidates" || next?.middle === "candidates";
   const photos = usePhotos(here !== undefined && near ? data?.list : undefined);
+  const loaded = Object.values(photos).reduce((n, p) => n + p.length, 0);
+  const wanted = countPhotos(data?.list);
   // No keys here on purpose: only the admin dashboard moves the show on
-  useReportScreen({ ready: Object.keys(photos).length, total: data?.list.length ?? 0, videoFailed: Object.values(failed).some(Boolean) });
+  useReportScreen({ ready: loaded, total: wanted, videoFailed: Object.values(failed).some(Boolean) });
   const middle = started && agenda?.pos.phase === "middle";
   // A round with nobody to show (finalists not announced yet) keeps the board
   const people = agenda && now ? peopleOf(now, data) : [];
@@ -90,7 +92,7 @@ function Screen() {
 
       {!agenda && <LogoIntro title="" hold={false} show />}
       {other.current && (
-        <ScreenSetup waiting={agenda === null} ready={Object.keys(photos).length} total={data?.list.length ?? 0} open={setup} onOpen={setSetup} onFullScreen={fullScreen} />
+        <ScreenSetup waiting={agenda === null} ready={loaded} total={wanted} open={setup} onOpen={setSetup} onFullScreen={fullScreen} />
       )}
       {here !== undefined && !started && (
         <button

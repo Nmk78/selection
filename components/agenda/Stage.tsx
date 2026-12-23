@@ -95,21 +95,20 @@ function Ground({ mark, intro }: { mark?: boolean; intro?: boolean }) {
   );
 }
 
+/** The university seal, large and calm, with the event's name small below it */
 export function LogoIntro({ title, hold, show }: { title: string; hold: boolean; show: boolean }) {
   return (
-    <div className={cn("absolute inset-0 text-[color:var(--intro-ink)] transition-opacity duration-1000", css.themed, !show && "opacity-0", hold && css.hold)}>
+    <div className={cn("absolute inset-0 transition-opacity duration-1000", !show && "opacity-0", hold && css.hold)}>
       <Ground intro />
-      <div className="absolute inset-0 flex flex-col items-center justify-center pb-[calc(2*var(--u))] text-center">
-        <div className={cn("relative w-[calc(21*var(--u))]", css.seal)}>
+      <div className={cn("absolute inset-0 flex flex-col items-center justify-center text-center", css.themed)}>
+        <div className={cn("relative w-[calc(34*var(--u))]", css.seal)}>
           <span className="absolute inset-0">
             <span className={css.wave} />
             <span className={css.wave} />
-            <span className={css.wave} />
           </span>
-          <Seal shine className="w-full shadow-[0_2vw_6vw_rgb(0_0_40/0.45)]" />
+          <Seal shine className="w-full shadow-[0_1.2vw_5vw_rgb(0_0_40/0.35)]" />
         </div>
-        <p className={cn("mt-[calc(3*var(--u))] px-[calc(3*var(--u))] font-quindelia text-[length:calc(6.4*var(--u))] leading-[1.3]", css.write, css.name)}>PU Selection</p>
-        {title && <p className={cn("max-w-[88vw] text-balance leading-[1.8]", css.introTitle, css.after)}>{title}</p>}
+        {title && <p className={cn("mt-[calc(3.6*var(--u))] max-w-[84vw] text-balance leading-[1.8]", css.after, css.introTitle)}>{title}</p>}
       </div>
     </div>
   );
