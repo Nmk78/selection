@@ -54,7 +54,7 @@ export function Backdrop({ mark }: { mark: boolean }) {
   );
 }
 
-function LogoIntro({ title, hold, show }: { title: string; hold: boolean; show: boolean }) {
+export function LogoIntro({ title, hold, show }: { title: string; hold: boolean; show: boolean }) {
   return (
     <div className={cn("absolute inset-0 transition-opacity duration-1000", !show && "opacity-0", hold && css.hold)}>
       <Backdrop mark={false} />

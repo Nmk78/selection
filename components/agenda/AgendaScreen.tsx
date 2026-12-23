@@ -14,7 +14,7 @@ import {
 } from "@/lib/agenda";
 import { cn } from "@/lib/utils";
 import { useAgendaFollow } from "./useAgendaSync";
-import { Backdrop, LogoOnError, Programme, Seal } from "./Stage";
+import { Backdrop, LogoIntro, LogoOnError, Programme, Seal } from "./Stage";
 import { type AgendaCandidate, codeOf, peopleOf, useAgendaCandidates, usePhotos } from "./useAgendaCandidates";
 
 // What the projector shows, and any other device with this page open. Sizes are in
@@ -73,9 +73,7 @@ export default function AgendaScreen() {
         own.map((i) => <Programme key={`${i.id}-${i.video!.id}`} id={i.id} videos={[i.video!]} agenda={agenda} active={Boolean(middle && i.id === now?.id)} onFailed={report(i.id)} />)}
       {agenda && <Programme id={LOGO_ONLY} videos={[]} agenda={agenda} active={Boolean(middle && now?.middle === "logo")} />}
 
-      {agenda === null && started && (
-        <p className="absolute inset-0 grid place-items-center px-[calc(8*var(--u))] text-center text-[length:calc(3*var(--u))] leading-[1.8]">{t("empty")}</p>
-      )}
+      {agenda === null && started && <LogoIntro title="" hold={false} show />}
       {here !== undefined && !started && (
         <button
           type="button"

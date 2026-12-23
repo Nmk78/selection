@@ -434,7 +434,6 @@
     "now": "Now",
     "next": "Next",
     "start": "Click to start the big screen",
-    "startHint": "Move this window to the projector first. Clicking makes it full screen.",
-    "empty": "The agenda will appear here when it is ready."
+    "startHint": "Move this window to the projector first. Clicking makes it full screen."
   }
 }
