@@ -62,14 +62,17 @@ export function peopleOf(a: Agenda, item: Item, data?: Kept): AgendaCandidate[] 
     .sort((x, y) => (x.gender === y.gender ? numberOf(a, x) - numberOf(a, y) : x.gender === "male" ? -1 : 1));
 }
 
-const sourceOf = (c: AgendaCandidate) => getImageProps({ src: c.profileImage, alt: "", width: 1200, height: 1600 }).props.src;
+// Up to 1200 px wide for a projector or laptop, 640 for a phone
+const sourceOf = (c: AgendaCandidate, large: boolean) =>
+  getImageProps({ src: c.profileImage, alt: "", width: large ? 1200 : 320, height: large ? 1600 : 427 }).props.src;
 
 // Downloads every candidate photo as soon as the big screen opens, and keeps the
 // files in this browser: showing one never waits for the internet, even after a
 // reload. Gives an address per candidate; the ones that failed are tried again.
 export function usePhotos(list?: AgendaCandidate[]): Record<string, string> {
   const [urls, setUrls] = useState<Record<string, string>>({});
-  const wanted = list?.map((c) => `${c._id} ${sourceOf(c)}`).join("\n") ?? "";
+  const large = typeof window === "undefined" || Math.max(window.innerWidth, window.innerHeight) > 1000;
+  const wanted = list?.map((c) => `${c._id} ${sourceOf(c, large)}`).join("\n") ?? "";
   useEffect(() => {
     if (!wanted) return;
     let live = true;

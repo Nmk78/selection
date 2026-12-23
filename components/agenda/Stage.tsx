@@ -58,8 +58,8 @@ function LogoIntro({ title, hold, show }: { title: string; hold: boolean; show: 
   return (
     <div className={cn("absolute inset-0 transition-opacity duration-1000", !show && "opacity-0", hold && css.hold)}>
       <Backdrop mark={false} />
-      <div className="absolute inset-0 flex flex-col items-center justify-center pb-[2vw] text-center">
-        <div className={cn("relative w-[21vw]", css.seal)}>
+      <div className="absolute inset-0 flex flex-col items-center justify-center pb-[calc(2*var(--u))] text-center">
+        <div className={cn("relative w-[calc(21*var(--u))]", css.seal)}>
           <span className="absolute inset-0">
             <span className={css.wave} />
             <span className={css.wave} />
@@ -67,8 +67,8 @@ function LogoIntro({ title, hold, show }: { title: string; hold: boolean; show: 
           </span>
           <Seal shine className="w-full shadow-[0_2vw_6vw_rgb(0_0_40/0.45)]" />
         </div>
-        <p className={cn("mt-[3vw] px-[3vw] font-quindelia text-[6.4vw] leading-[1.3]", css.write)}>PU Selection</p>
-        {title && <p className={cn("max-w-[80vw] text-balance text-[2.4vw] font-medium leading-[1.8] text-white/90", css.after)}>{title}</p>}
+        <p className={cn("mt-[calc(3*var(--u))] px-[calc(3*var(--u))] font-quindelia text-[length:calc(6.4*var(--u))] leading-[1.3]", css.write)}>PU Selection</p>
+        {title && <p className={cn("max-w-[88vw] text-balance text-[length:calc(2.4*var(--u))] font-medium leading-[1.8] text-white/90", css.after)}>{title}</p>}
       </div>
     </div>
   );
@@ -92,6 +92,7 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
   const place = useRef<PlayPlace>(first);
   const el = useRef<HTMLVideoElement>(null);
   const starts = useRef(0); // counts "start over", so an older logo timer can't undo it
+  const isRun = (n: number) => starts.current === n;
   const run = active && agenda.playing;
 
   // From `index` on, the first video that plays
@@ -135,7 +136,7 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
       : undefined;
     return () => {
       clearTimeout(timer);
-      if (starts.current === mine) save({ elapsed: before + Date.now() - since });
+      if (isRun(mine)) save({ elapsed: before + Date.now() - since });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, showVideo, ready, seconds, cycle]);

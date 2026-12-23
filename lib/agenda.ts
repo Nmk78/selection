@@ -2,12 +2,14 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-// The agenda board for the event. Everything lives in this browser: the running
-// order and the current step in localStorage, the chosen videos in IndexedDB.
-// Nothing is uploaded, and it never touches voting.
+// The agenda board for the event. The show laptop works from its own copy (the
+// running order and current step in localStorage, the chosen videos in
+// IndexedDB), so it carries on without internet. The dashboard also shares it, so
+// other devices follow live (useAgendaSync.ts); videos stay on the laptop. It
+// never touches voting.
 //
 // Two windows of the same browser share it: the control page on the laptop and
-// the big screen on the projector. Either one can move the show on.
+// the big screen on the projector. Only the control page moves the show on.
 
 /**
  * What a section shows between its two agenda boards.
@@ -60,6 +62,10 @@ export type Agenda = {
   slides: Record<string, number>;
   /** One-off orders for the big screen; `n` goes up with each */
   command: { n: number; type: "restart" | "skip" | "reset" };
+  /** Goes up by one with every change, on any device: the higher one is newer */
+  at: number;
+  /** Names the change, to tell two devices' changes with the same count apart */
+  tag: string;
 };
 
 export const newId = () => crypto.randomUUID();
@@ -80,6 +86,8 @@ export function newAgenda(title: string, items: Item[]): Agenda {
     numbers: {},
     slides: {},
     command: { n: 0, type: "restart" },
+    at: 0,
+    tag: "",
   };
 }
 
@@ -229,7 +237,13 @@ export function updateAgenda(change: (a: Agenda) => Agenda) {
   if (next !== now) saveAgenda(next);
 }
 
-export function saveAgenda(a: Agenda) {
+/** Save a change. `above`: the shared count, when starting a new agenda over it */
+export function saveAgenda(a: Agenda, above = 0) {
+  adoptAgenda({ ...a, at: Math.max(a.at, above) + 1, tag: newId() });
+}
+
+/** Take over an agenda as it is, from another device */
+export function adoptAgenda(a: Agenda) {
   localStorage.setItem(KEY, JSON.stringify(a));
   window.dispatchEvent(new Event(CHANGED));
 }
@@ -249,7 +263,7 @@ export function useAgenda(): Agenda | null | undefined {
 }
 
 /**
- * Keys for both windows. Presentation clickers send PageDown / PageUp.
+ * Keys for the control page. Presentation clickers send PageDown / PageUp.
  *   → PageDown Space: on   ← PageUp: back   A: board on / off   ↑ ↓: candidate   P: pause
  */
 export function useAgendaKeys(enabled = true) {
@@ -280,6 +294,24 @@ export function useAgendaKeys(enabled = true) {
 
 /** `slide` can be any whole number; this is the candidate it lands on */
 export const slideAt = (slide: number, count: number) => (count > 0 ? ((slide % count) + count) % count : 0);
+
+// The dashboard says it's open in this browser, so the big screen here follows it
+// directly and not the internet
+const HOST = "pu_agenda_host";
+export function saysHostHere() {
+  const say = () => localStorage.setItem(HOST, String(Date.now()));
+  const gone = () => localStorage.removeItem(HOST);
+  say();
+  const id = setInterval(say, 2000);
+  window.addEventListener("pagehide", gone);
+  return () => {
+    clearInterval(id);
+    window.removeEventListener("pagehide", gone);
+    gone();
+  };
+}
+// Browsers slow timers down in covered windows, so allow for a late one
+export const isHostHere = () => Date.now() - Number(localStorage.getItem(HOST) ?? 0) < 65_000;
 
 // The big screen reports every couple of seconds that it's open, and how many
 // candidate photos it has ready

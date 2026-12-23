@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as agenda from "../agenda.js";
 import type * as announcements from "../announcements.js";
 import type * as archive from "../archive.js";
 import type * as auth from "../auth.js";
@@ -33,6 +34,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agenda: typeof agenda;
   announcements: typeof announcements;
   archive: typeof archive;
   auth: typeof auth;

@@ -8,6 +8,7 @@ import {
   ArrowRight,
   ArrowUp,
   ChevronDown,
+  Copy,
   Download,
   FileUp,
   Film,
@@ -59,6 +60,7 @@ import {
   writeAgendaFile,
 } from "@/lib/agenda";
 import { cn } from "@/lib/utils";
+import { useShared } from "./useAgendaSync";
 import { type AgendaCandidate, codeOf, numberOf, peopleOf, useAgendaCandidates } from "./useAgendaCandidates";
 
 type Data = ReturnType<typeof useAgendaCandidates>;
@@ -92,6 +94,13 @@ export default function AgendaControl() {
   const [removing, setRemoving] = useState<Item | null>(null);
   const [incoming, setIncoming] = useState<{ title: string; items: Item[] } | null>(null);
   const [setUp, setSetUp] = useState(true);
+  const shared = useShared();
+  // With nothing here yet, first see whether another device already has an agenda
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setWaited(true), 6000);
+    return () => clearTimeout(id);
+  }, []);
   const [fileError, setFileError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -116,7 +125,7 @@ export default function AgendaControl() {
     try {
       const read = readAgendaFile(await f.text());
       if (agenda) setIncoming(read);
-      else saveAgenda(newAgenda(read.title, read.items));
+      else saveAgenda(newAgenda(read.title, read.items), shared.at);
     } catch (e) {
       setFileError(e instanceof Error ? e.message : "This file couldn't be read.");
     }
@@ -136,7 +145,7 @@ export default function AgendaControl() {
 
   return (
     <div>
-      <SectionHeader icon={MonitorPlay} title="Agenda board" description={agenda?.title || "Run the show on the big screen. Saved in this browser only."}>
+      <SectionHeader icon={MonitorPlay} title="Agenda board" description={agenda?.title || "Run the show on the big screen and every device that follows it."}>
         {agenda && (
           <>
             {uploadButton}
@@ -159,12 +168,12 @@ export default function AgendaControl() {
       />
       {fileError && <ErrorNote className="mt-4">{fileError}</ErrorNote>}
 
-      {agenda === undefined ? (
+      {agenda === undefined || (agenda === null && !shared.known && !waited) ? (
         <SkeletonRows rows={6} className="mt-6" />
       ) : agenda === null ? (
         <EmptyHint className="mt-6 py-16" title="No agenda yet" description="Upload your agenda as a JSON file, or start with one section and add the rest here.">
           {uploadButton}
-          <Button variant="outline" onClick={() => saveAgenda(newAgenda("", [newItem({ title: "Opening", middle: "agenda" })]))}>
+          <Button variant="outline" onClick={() => saveAgenda(newAgenda("", [newItem({ title: "Opening", middle: "agenda" })]), shared.at)}>
             <Plus /> Start by hand
           </Button>
         </EmptyHint>
@@ -247,6 +256,8 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
   const screen = useScreenReport();
   const [blocked, setBlocked] = useState(false);
   const [restarting, setRestarting] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const { sent } = useShared();
   const at = indexOfNow(agenda);
   const now = agenda.items[at];
   const next = agenda.items[at + 1];
@@ -347,6 +358,30 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         <dt className="font-medium text-gray-800">P</dt>
         <dd>Pause or play</dd>
       </dl>
+      <div className="mt-4 border-t border-gray-200 pt-3 text-xs leading-relaxed text-gray-600">
+        <p className="flex items-center gap-1.5 font-medium text-gray-800">
+          <Dot className={sent ? "bg-green-500" : "bg-amber-500"} />
+          {sent ? "Other devices are up to date" : "Waiting to update other devices"}
+        </p>
+        <p className="mt-1">
+          {sent
+            ? "Open the big screen page on any phone or laptop and it follows along. Your video plays only on this one; the others show the logo."
+            : "This laptop's big screen isn't affected. The others catch up when the internet is back."}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          onClick={() =>
+            navigator.clipboard.writeText(`${window.location.origin}/${locale}/agenda/screen`).then(
+              () => setCopied(true),
+              () => {}
+            )
+          }
+        >
+          <Copy /> {copied ? "Copied" : "Copy the page's link"}
+        </Button>
+      </div>
       <Button variant="ghost" size="sm" className="-ml-2 mt-2 text-gray-600" onClick={() => setRestarting(true)}>
         <RotateCcw /> Reset the show
       </Button>

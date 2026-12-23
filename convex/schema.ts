@@ -2,6 +2,17 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { authTables } from "@convex-dev/auth/server";
 
+// The current step of the agenda board. `at` goes up with every change and `tag`
+// names that change; slides and command are explained in lib/agenda.ts.
+export const agendaLiveFields = {
+  at: v.number(),
+  tag: v.string(),
+  pos: v.object({ id: v.string(), phase: v.union(v.literal("start"), v.literal("middle"), v.literal("end")) }),
+  slides: v.record(v.string(), v.number()),
+  playing: v.boolean(),
+  command: v.object({ n: v.number(), type: v.union(v.literal("restart"), v.literal("skip"), v.literal("reset")) }),
+};
+
 export default defineSchema({
   ...authTables,
 
@@ -208,6 +219,10 @@ export default defineSchema({
     .index("by_candidate_preset", ["candidateId", "presetId"])
     .index("by_room", ["roomId"])
     .index("by_preset", ["presetId"]),
+
+  // The agenda board (convex/agenda.ts): one row in each table
+  agendaPlan: defineTable({ json: v.string() }),
+  agendaLive: defineTable(agendaLiveFields),
 
   // Global limits on wrong voter keys / judge codes (convex/rateLimit.ts).
   // One row per limit and shard; `count` misses since `windowStart`.

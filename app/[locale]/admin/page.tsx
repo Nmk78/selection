@@ -12,6 +12,7 @@ import Container from "@/components/site/Container";
 import EmptyState from "@/components/site/EmptyState";
 import AdminNav, { type AdminTab, isAdminTab } from "@/components/admin/AdminNav";
 import AgendaControl from "@/components/agenda/AgendaControl";
+import { AgendaHost } from "@/components/agenda/useAgendaSync";
 import OverviewSection from "@/components/admin/OverviewSection";
 import CandidateManager from "@/components/admin/CandidateManager";
 import CandidateDialog from "@/components/admin/CandidateDialog";
@@ -150,6 +151,7 @@ function AdminContent() {
   return (
     <Container className="pb-16">
       <h1 className="sr-only">Admin</h1>
+      <AgendaHost />
 
       <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10 lg:pt-8">
         <AdminNav
