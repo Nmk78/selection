@@ -429,5 +429,12 @@
     "typeImportant": "Important",
     "typeWarning": "Heads up",
     "typeSuccess": "Good news"
+  },
+  "agenda": {
+    "now": "Now",
+    "next": "Next",
+    "start": "Click to start the big screen",
+    "startHint": "Move this window to the projector first. Clicking makes it full screen.",
+    "empty": "No agenda yet. Add one in the admin dashboard on this laptop first."
   }
 }

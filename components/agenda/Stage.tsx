@@ -1,0 +1,244 @@
+"use client";
+
+import { Component, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type Agenda, type PlayPlace, type VideoRef, readPlace, savePlace, useVideoUrl } from "@/lib/agenda";
+import { cn } from "@/lib/utils";
+import css from "./stage.module.css";
+
+/** The round university seal; the file has a clear margin, which the circle crops */
+export function Seal({ className, shine }: { className?: string; shine?: boolean }) {
+  return (
+    <span className={cn("relative block aspect-square overflow-hidden rounded-full bg-white", className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo.webp" alt="" className="absolute left-1/2 top-1/2 w-[124%] max-w-none -translate-x-1/2 -translate-y-1/2" />
+      {shine && <span className={css.shine} />}
+    </span>
+  );
+}
+
+// Fixed, not random, so every reload looks the same: left %, size vw, seconds, delay, drift vw, strength
+const SPARKS = [
+  [4, 0.5, 21, 0, 5, 0.5], [11, 0.9, 29, 12, -4, 0.28], [18, 0.4, 18, 6, 6, 0.6], [24, 1.3, 34, 20, 3, 0.18], [31, 0.5, 23, 15, -6, 0.5],
+  [38, 0.7, 27, 3, 4, 0.35], [45, 0.4, 19, 10, -3, 0.6], [52, 1.1, 32, 25, 5, 0.2], [58, 0.5, 22, 8, -5, 0.5], [64, 0.8, 28, 18, 6, 0.3],
+  [70, 0.4, 20, 2, -4, 0.6], [77, 1.4, 36, 14, 3, 0.16], [83, 0.6, 24, 22, -6, 0.45], [89, 0.9, 30, 5, 4, 0.28], [95, 0.4, 19, 16, -5, 0.6],
+] as const;
+
+/** The living background behind everything: drifting light, rising sparks and the seal */
+export function Backdrop({ mark }: { mark: boolean }) {
+  return (
+    <div aria-hidden className="absolute inset-0 overflow-hidden bg-candidate-male-900">
+      <span className={cn(css.light, css.one)} />
+      <span className={cn(css.light, css.two)} />
+      <span className={cn(css.light, css.three)} />
+      <div className={cn("absolute -right-[7vw] top-1/2 w-[46vw] -translate-y-1/2 transition-opacity duration-1000", mark ? "opacity-[0.16]" : "opacity-0")}>
+        <Seal className={cn("w-full", css.mark)} />
+      </div>
+      {SPARKS.map(([left, size, seconds, delay, x, o]) => (
+        <span
+          key={left}
+          className={css.spark}
+          style={
+            {
+              left: `${left}%`,
+              width: `${size}vw`,
+              height: `${size}vw`,
+              animationDuration: `${seconds}s`,
+              animationDelay: `-${delay}s`,
+              "--x": `${x}vw`,
+              "--o": o,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+function LogoIntro({ title, hold, show }: { title: string; hold: boolean; show: boolean }) {
+  return (
+    <div className={cn("absolute inset-0 transition-opacity duration-1000", !show && "opacity-0", hold && css.hold)}>
+      <Backdrop mark={false} />
+      <div className="absolute inset-0 flex flex-col items-center justify-center pb-[2vw] text-center">
+        <div className={cn("relative w-[21vw]", css.seal)}>
+          <span className="absolute inset-0">
+            <span className={css.wave} />
+            <span className={css.wave} />
+            <span className={css.wave} />
+          </span>
+          <Seal shine className="w-full shadow-[0_2vw_6vw_rgb(0_0_40/0.45)]" />
+        </div>
+        <p className={cn("mt-[3vw] px-[3vw] font-quindelia text-[6.4vw] leading-[1.3]", css.write)}>PU Selection</p>
+        {title && <p className={cn("max-w-[80vw] text-balance text-[2.4vw] font-medium leading-[1.8] text-white/90", css.after)}>{title}</p>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The middle of songs and dances: the animated logo, then the video, then round
+ * again (with several videos, the next one each time). It is one long programme:
+ * the agenda interrupts it, and it carries on from the same moment afterwards,
+ * also in the next song and after a reload.
+ *
+ * The logo is also the safety net. With no video, a missing or unplayable file,
+ * or one that freezes, it simply stays up; "Logo again" gives the video another try.
+ */
+export function Programme({ id, videos, agenda, active, onFailed }: { id: string; videos: VideoRef[]; agenda: Agenda; active: boolean; onFailed?: (failed: boolean) => void }) {
+  const [first] = useState(() => readPlace(id));
+  const [stage, setStage] = useState(first.stage);
+  const [index, setIndex] = useState(first.index);
+  const [cycle, setCycle] = useState(0); // restarts the logo's animation each time round
+  const [broken, setBroken] = useState<string[]>([]);
+  const place = useRef<PlayPlace>(first);
+  const el = useRef<HTMLVideoElement>(null);
+  const starts = useRef(0); // counts "start over", so an older logo timer can't undo it
+  const run = active && agenda.playing;
+
+  // From `index` on, the first video that plays
+  const order = videos.map((_, i) => videos[(index + i) % videos.length]);
+  const video = order.find((v) => !broken.includes(v.id));
+  const url = useVideoUrl(video?.id);
+  const ready = Boolean(video && url);
+  const showVideo = stage === "video" && ready;
+
+  const save = (patch: Partial<PlayPlace>) => {
+    place.current = { ...place.current, ...patch };
+    savePlace(id, place.current);
+  };
+  const markBroken = () => video && setBroken((b) => (b.includes(video.id) ? b : [...b, video.id]));
+
+  // The stored file is gone (browser data cleared)
+  useEffect(() => {
+    if (url === null) markBroken();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
+
+  // Tell the control page when the logo is standing in for a video
+  const failed = active && videos.length > 0 && !video;
+  useEffect(() => {
+    onFailed?.(failed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failed]);
+
+  // The logo's time only counts while it's on show
+  const seconds = agenda.logoSeconds;
+  useEffect(() => {
+    if (!run || showVideo) return;
+    const since = Date.now();
+    const before = place.current.elapsed;
+    const mine = starts.current;
+    const timer = ready
+      ? setTimeout(() => {
+          save({ stage: "video" });
+          setStage("video");
+        }, Math.max(0, seconds * 1000 - before))
+      : undefined;
+    return () => {
+      clearTimeout(timer);
+      if (starts.current === mine) save({ elapsed: before + Date.now() - since });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, showVideo, ready, seconds, cycle]);
+
+  useEffect(() => {
+    const v = el.current;
+    if (!v || !url) return;
+    if (run && showVideo) {
+      v.play().catch((e: DOMException) => {
+        if (e.name === "AbortError") return; // paused or changed meanwhile
+        // Not allowed to play with sound: better silent than not at all
+        v.muted = true;
+        v.play().catch((again: DOMException) => again.name !== "AbortError" && markBroken());
+      });
+    } else {
+      v.pause();
+      // Not before the file is open: it would read 0 and lose the place after a reload
+      if (showVideo && v.readyState >= 1) save({ time: v.currentTime });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, showVideo, url, cycle]);
+
+  // A video that stops moving for a while has frozen: back to the logo
+  useEffect(() => {
+    if (!run || !showVideo) return;
+    let last = -1;
+    let still = 0;
+    const timer = setInterval(() => {
+      const t = el.current?.currentTime ?? -1;
+      still = t === last ? still + 1 : 0;
+      last = t;
+      if (still >= 6) markBroken();
+    }, 1000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, showVideo, url, cycle]);
+
+  const startOver = (nextIndex: number) => {
+    starts.current++;
+    save({ stage: "logo", elapsed: 0, index: nextIndex, time: 0 });
+    if (el.current) el.current.currentTime = 0;
+    setIndex(nextIndex);
+    setStage("logo");
+    setCycle((c) => c + 1);
+  };
+  const nextVideo = () => startOver(videos.length ? (index + Math.max(0, order.indexOf(video!)) + 1) % videos.length : 0);
+
+  // Start over / skip, from the control page
+  const { n, type } = agenda.command;
+  const done = useRef(n);
+  useEffect(() => {
+    if (done.current === n) return;
+    done.current = n;
+    if (type === "reset") startOver(0);
+    else if (!active) return;
+    else if (type === "restart") {
+      setBroken([]);
+      startOver(index);
+    }
+    else if (showVideo) nextVideo();
+    else if (ready) {
+      save({ stage: "video" });
+      setStage("video");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [n]);
+
+  return (
+    <div className={cn("absolute inset-0 z-10 transition-opacity duration-700", !active && "invisible opacity-0")} aria-hidden={!active}>
+      <LogoIntro key={cycle} title={agenda.title} hold={!run} show={!showVideo} />
+      {url && (
+        <video
+          ref={el}
+          key={url}
+          src={url}
+          preload="auto"
+          playsInline
+          muted={!agenda.sound}
+          onLoadedMetadata={(e) => {
+            // Back to where this video stopped, also after a reload
+            const p = place.current;
+            if (p.video === video?.id && p.time > 0 && p.time < e.currentTarget.duration - 0.5) e.currentTarget.currentTime = p.time;
+            else save({ video: video?.id, time: 0 });
+          }}
+          onTimeUpdate={(e) => {
+            if (run && showVideo && Math.abs(e.currentTarget.currentTime - place.current.time) > 1) save({ time: e.currentTarget.currentTime });
+          }}
+          onError={markBroken}
+          onEnded={nextVideo}
+          className={cn("absolute inset-0 h-full w-full bg-black object-contain transition-opacity duration-1000", !showVideo && "opacity-0")}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Whatever goes wrong while drawing the big screen, the audience sees the logo */
+export class LogoOnError extends Component<{ title: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? <LogoIntro title={this.props.title} hold={false} show /> : this.props.children;
+  }
+}

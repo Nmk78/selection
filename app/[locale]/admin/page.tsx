@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import Container from "@/components/site/Container";
 import EmptyState from "@/components/site/EmptyState";
 import AdminNav, { type AdminTab, isAdminTab } from "@/components/admin/AdminNav";
+import AgendaControl from "@/components/agenda/AgendaControl";
 import OverviewSection from "@/components/admin/OverviewSection";
 import CandidateManager from "@/components/admin/CandidateManager";
 import CandidateDialog from "@/components/admin/CandidateDialog";
@@ -169,6 +170,8 @@ function AdminContent() {
               setResultsVisible={setResultsVisible}
             />
           )}
+
+          {tab === "agenda" && <AgendaControl />}
 
           {tab === "candidates" && (
             <CandidateManager

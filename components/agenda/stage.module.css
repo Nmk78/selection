@@ -1,0 +1,39 @@
+/* The big screen's moving background and logo. Only transform and opacity move,
+   so an old laptop can keep it smooth all day. */
+.light { position: absolute; border-radius: 50%; will-change: transform; }
+.one { width: 95vw; height: 95vw; left: -35vw; top: -45vw; background: radial-gradient(closest-side, hsl(var(--candidate-male-500) / 0.75), transparent); animation: one 26s ease-in-out infinite alternate; }
+.two { width: 90vw; height: 90vw; right: -35vw; bottom: -50vw; background: radial-gradient(closest-side, hsl(var(--candidate-female-500) / 0.7), transparent); animation: two 31s ease-in-out infinite alternate; }
+.three { width: 60vw; height: 60vw; left: 35vw; top: 10vw; background: radial-gradient(closest-side, hsl(var(--candidate-female-400) / 0.3), transparent); animation: three 22s ease-in-out infinite alternate; }
+@keyframes one { to { transform: translate(38vw, 22vw) scale(1.15); } }
+@keyframes two { to { transform: translate(-42vw, -18vw) scale(0.9); } }
+@keyframes three { from { transform: translate(-22vw, 8vw); } to { transform: translate(24vw, -14vw) scale(1.25); } }
+
+.spark { position: absolute; bottom: -3vw; border-radius: 50%; background: white; opacity: 0; will-change: transform, opacity; animation: rise linear infinite; }
+@keyframes rise {
+  0% { transform: translate(0, 0); opacity: 0; }
+  12% { opacity: var(--o); }
+  80% { opacity: var(--o); }
+  100% { transform: translate(var(--x), -64vw); opacity: 0; }
+}
+
+.mark { animation: breathe 14s ease-in-out infinite alternate; }
+@keyframes breathe { from { transform: scale(1); } to { transform: scale(1.07); } }
+
+/* The logo intro. Everything stops with .hold and carries on without it. */
+.seal { animation: arrive 1.6s cubic-bezier(0.2, 0.9, 0.25, 1) both, float 7s ease-in-out 1.6s infinite alternate; }
+@keyframes arrive { from { opacity: 0; transform: scale(0.55); } to { opacity: 1; transform: scale(1); } }
+@keyframes float { to { transform: translateY(-1.1vw) scale(1.025); } }
+.wave { position: absolute; inset: 0; border-radius: 50%; border: 0.18vw solid white; opacity: 0; animation: wave 5.4s ease-out infinite; }
+.wave:nth-child(2) { animation-delay: 1.8s; }
+.wave:nth-child(3) { animation-delay: 3.6s; }
+@keyframes wave { 0% { transform: scale(0.98); opacity: 0.55; } 100% { transform: scale(2); opacity: 0; } }
+.shine { position: absolute; inset: -20% 0; width: 32%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.75), transparent); transform: translateX(-160%); animation: shine 7s ease-in-out 2s infinite; }
+@keyframes shine { 0%, 55% { transform: translateX(-160%); } 85%, 100% { transform: translateX(430%); } }
+.write { animation: write 1.8s ease-out 0.9s both; }
+@keyframes write { from { clip-path: inset(-30% 100% -30% -5%); } to { clip-path: inset(-30% -5% -30% -5%); } }
+.after { animation: after 1.2s ease-out 2.2s both; }
+@keyframes after { from { opacity: 0; transform: translateY(1.2vw); } to { opacity: 1; transform: none; } }
+.hold, .hold * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .light, .spark, .mark, .wave, .shine { animation: none; }
+}

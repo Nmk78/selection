@@ -429,5 +429,12 @@
     "typeImportant": "အရေးကြီး",
     "typeWarning": "သတိပြုရန်",
     "typeSuccess": "သတင်းကောင်း"
+  },
+  "agenda": {
+    "now": "ယခု",
+    "next": "နောက်တစ်ခု",
+    "start": "စတင်ရန် နှိပ်ပါ",
+    "startHint": "ဤ window ကို projector သို့ အရင်ရွှေ့ပါ။ နှိပ်လိုက်လျှင် မျက်နှာပြင်အပြည့် ဖြစ်ပါမည်။",
+    "empty": "အစီအစဉ် မရှိသေးပါ။ ဤ laptop ၏ admin dashboard တွင် အရင်ထည့်ပါ။"
   }
 }

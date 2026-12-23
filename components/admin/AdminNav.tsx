@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Megaphone,
   MessageCircleHeart,
+  MonitorPlay,
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
@@ -14,6 +15,7 @@ import { focusRing } from "./shared";
 
 export const ADMIN_TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "agenda", label: "Agenda board", icon: MonitorPlay },
   { id: "candidates", label: "Candidates", icon: UsersRound },
   { id: "keys", label: "Keys", icon: KeyRound },
   { id: "cheers", label: "Cheers", icon: MessageCircleHeart },
