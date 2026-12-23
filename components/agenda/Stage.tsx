@@ -274,13 +274,26 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
   );
 }
 
-/** Whatever goes wrong while drawing the big screen, the audience sees the logo */
+/** Whatever goes wrong while drawing the big screen, the audience sees the logo. It tries again every few seconds. */
 export class LogoOnError extends Component<{ title: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
+  timer?: ReturnType<typeof setTimeout>;
   static getDerivedStateFromError() {
     return { failed: true };
   }
+  componentDidCatch() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.setState({ failed: false }), 4000);
+  }
+  componentWillUnmount() {
+    clearTimeout(this.timer);
+  }
   render() {
-    return this.state.failed ? <LogoIntro title={this.props.title} hold={false} show /> : this.props.children;
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="fixed inset-0 z-[1000] overflow-hidden bg-candidate-male-900 text-white [--u:1vw] portrait:[--u:2.1vw]">
+        <LogoIntro title={this.props.title} hold={false} show />
+      </div>
+    );
   }
 }

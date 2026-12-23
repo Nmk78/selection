@@ -1,12 +1,12 @@
 /* The colours of each theme (themes.ts). Every part of the big screen that uses
-   them has .themed. The four bright ones are solid colours only: a weak projector
+   them has .themed. All but classic are solid colours only: a weak projector
    and room light wash out anything see-through, pale or thin.
    ink on bg, by and next-by: at least 12:1. Labels and KS / QS numbers: at least 7:1. */
 :global([data-theme="classic"]) .themed {
   --bg: hsl(var(--candidate-male-900)); --ink: white; --intro-bg: var(--bg); --intro-ink: white; --intro-title: rgb(255 255 255 / 0.9);
   --wave: white; --wave-size: 0.18vw; --wave-o: 0.55; --wave-end: 2; --stroke: 0;
 }
-:global([data-theme="white"]) .themed {
+:global([data-theme="white"]) .themed, :global([data-theme="white-xl"]) .themed {
   --bg: #ffffff; --ink: #000000; --by: #000000; --label: #0a2f9e; --label-ink: #ffffff;
   --head: #ffffff; --head-ink: #000000; --head-rule: #0a2f9e;
   --next: #ffffff; --next-ink: #000000; --next-by: #000000; --next-label: #0a2f9e; --next-label-ink: #ffffff; --rule: #0a2f9e;
@@ -30,12 +30,28 @@
   --strip: #000000; --glide-a: #ffffff; --glide-b: #18c3d6;
   --intro-bg: #ffdd00; --intro-ink: #000000; --wave: #000000; --dot-a: #000000; --dot-b: #ffffff;
 }
-:global([data-theme="black"]) .themed {
+:global([data-theme="black"]) .themed, :global([data-theme="black-xl"]) .themed {
   --bg: #000000; --ink: #ffffff; --by: #ffe100; --label: #ffe100; --label-ink: #000000;
   --head: #000000; --head-ink: #ffffff; --head-rule: #ffe100;
   --next: #000000; --next-ink: #ffffff; --next-by: #ffe100; --next-label: #ffe100; --next-label-ink: #000000; --rule: #ffe100;
   --ks: #add3ff; --ks-ink: #000000; --qs: #1ff0c8; --qs-ink: #000000;
   --strip: #ffe100; --glide-a: #ffffff; --glide-b: #1ff0c8;
+  --intro-bg: #000000; --intro-ink: #ffffff; --wave: #ffe100; --dot-a: #ffe100; --dot-b: #ffffff;
+}
+:global([data-theme="blue"]) .themed {
+  --bg: #0a1f7a; --ink: #ffffff; --by: #ffffff; --label: #ffe100; --label-ink: #000000;
+  --head: #0a1f7a; --head-ink: #ffffff; --head-rule: #ffe100;
+  --next: #0a1f7a; --next-ink: #ffffff; --next-by: #ffffff; --next-label: #ffe100; --next-label-ink: #000000; --rule: #ffe100;
+  --ks: #ffffff; --ks-ink: #0a1f7a; --qs: #1ff0c8; --qs-ink: #000000;
+  --strip: #ffe100; --glide-a: #ffffff; --glide-b: #1ff0c8;
+  --intro-bg: #0a1f7a; --intro-ink: #ffffff; --wave: #ffe100; --dot-a: #ffe100; --dot-b: #ffffff;
+}
+:global([data-theme="split"]) .themed {
+  --bg: #ffffff; --ink: #000000; --by: #000000; --label: #000000; --label-ink: #ffffff;
+  --head: #ffffff; --head-ink: #000000; --head-rule: #000000;
+  --next: #000000; --next-ink: #ffffff; --next-by: #ffffff; --next-label: #ffe100; --next-label-ink: #000000; --rule: #000000;
+  --ks: #0a2285; --ks-ink: #ffffff; --qs: #00575c; --qs-ink: #ffffff;
+  --strip: #ffe100; --glide-a: #ffffff; --glide-b: #18c3d6;
   --intro-bg: #000000; --intro-ink: #ffffff; --wave: #ffe100; --dot-a: #ffe100; --dot-b: #ffffff;
 }
 .themed { --intro-title: var(--intro-ink); --wave-size: 0.55vw; --wave-o: 1; --wave-end: 1.26; --stroke: 0.035em; }
@@ -68,8 +84,8 @@
 .code { color: var(--ks-ink); background: var(--ks); }
 .code[data-gender="female"] { color: var(--qs-ink); background: var(--qs); }
 :global([data-theme="bands"]) .code { align-self: stretch; margin-inline: calc(-3.5 * var(--u)); padding-inline: calc(3.5 * var(--u)); }
-:global([data-theme="yellow"]) .code, :global([data-theme="black"]) .code { padding-inline: calc(2 * var(--u)); }
-:global([data-theme="white"]) .code { padding-block: 0; }
+:is(:global([data-theme="yellow"]), :global([data-theme="black"]), :global([data-theme="black-xl"]), :global([data-theme="blue"]), :global([data-theme="split"])) .code { padding-inline: calc(2 * var(--u)); }
+:global([data-theme="white"]) .code, :global([data-theme="white-xl"]) .code { padding-block: 0; }
 
 /* The big screen's moving background and logo. Only transform and opacity move,
    so an old laptop can keep it smooth all day. */

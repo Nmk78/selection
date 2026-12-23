@@ -10,8 +10,12 @@ vi.mock("convex/react", () => ({
   useQuery: (q: string) => (q === "plan" ? server.plan : q === "live" ? server.live : undefined),
   useMutation: () => save,
 }));
+const plain = { query: vi.fn(), mutation: vi.fn(), setAuth: vi.fn() };
+vi.mock("convex/browser", () => ({ ConvexHttpClient: class { query = plain.query; mutation = plain.mutation; setAuth = plain.setAuth; } }));
+vi.mock("@convex-dev/auth/react", () => ({ useAuthToken: () => "token" }));
 vi.mock("next/image", () => ({ default: () => null, getImageProps: () => ({ props: { src: "" } }) }));
 import { AgendaHost } from "@/components/agenda/useAgendaSync";
+import { forgetServer } from "@/lib/agendaServer";
 
 // Some Node versions hide jsdom's localStorage
 const kept = new Map<string, string>();
@@ -35,6 +39,9 @@ const settle = async (ms = 0) => act(async () => void (await vi.advanceTimersByT
 
 beforeEach(() => {
   vi.useFakeTimers();
+  plain.query.mockReset().mockResolvedValue(null);
+  plain.mutation.mockReset().mockRejectedValue(new Error("offline"));
+  forgetServer();
   localStorage.clear();
   adoptAgenda({ ...make(), at: 0 });
   localStorage.clear();
@@ -127,5 +134,33 @@ describe("sharing the agenda", () => {
     await settle(1000);
     expect(local().tag).toBe("t");
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("with a dead live connection, a press still reaches the server by a plain request", async () => {
+    saveAgenda(make());
+    render(<AgendaHost />);
+    await settle();
+    save.mockImplementation(() => new Promise(() => {})); // never answers
+    plain.mutation.mockImplementation(async (_: unknown, a: { live: Live; plan?: string }) => accept(a));
+    act(() => updateAgenda((a) => step(a, 1)));
+    await settle(2100);
+    expect(server.live!.pos.phase).toBe("middle");
+    expect(plain.setAuth).toHaveBeenCalledWith("token");
+    const calls = plain.mutation.mock.calls.length;
+    await settle(8000);
+    expect(plain.mutation.mock.calls.length).toBe(calls); // once is enough
+  });
+
+  it("with a dead live connection, still takes in what another admin did", async () => {
+    saveAgenda(make());
+    render(<AgendaHost />);
+    await settle();
+    const mine = local();
+    const theirs = { ...step(mine, 1), at: mine.at + 5, tag: "t" };
+    // The live connection keeps showing the old answer; only a plain request knows
+    plain.query.mockImplementation(async (q: string) => (q === "plan" ? planOf(theirs) : liveOf(theirs)));
+    await settle(2100);
+    expect(local().tag).toBe("t");
+    expect(local().pos.phase).toBe("middle");
   });
 });

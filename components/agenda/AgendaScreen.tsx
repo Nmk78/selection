@@ -21,6 +21,14 @@ import { isLarge, peopleOf, useAgendaCandidates, usePhotos } from "./useAgendaCa
 // What the projector shows, and any other device with this page open. Sizes are in
 // --u, one hundredth of the width (about double that on an upright phone).
 export default function AgendaScreen() {
+  return (
+    <LogoOnError title="">
+      <Screen />
+    </LogoOnError>
+  );
+}
+
+function Screen() {
   const t = useTranslations("agenda");
   const { agenda, here } = useAgendaFollow();
   const data = useAgendaCandidates();
@@ -62,7 +70,7 @@ export default function AgendaScreen() {
     <div
       data-theme={themeOf(agenda?.theme).id}
       data-boost={agenda?.boost ?? 0}
-      className={cn("fixed inset-0 z-[1000] overflow-hidden bg-candidate-male-900 text-white [--u:1vw] portrait:[--u:2.1vw]", started && !setup && "cursor-none")}
+      className={cn("fixed inset-0 z-[1000] overflow-hidden bg-candidate-male-900 text-white [--u:1vw] [--ux:1.15vw] portrait:[--u:2.1vw] portrait:[--ux:2.4vw]", started && !setup && "cursor-none")}
     >
       <Backdrop mark={!(middle && people.length > 0)} />
       {/* A new step tries again after a failure */}
@@ -77,7 +85,7 @@ export default function AgendaScreen() {
         own.map((i) => <Programme key={`${i.id}-${i.video!.id}`} id={i.id} videos={[i.video!]} agenda={agenda} active={Boolean(middle && i.id === now?.id)} onFailed={report(i.id)} />)}
       {agenda && <Programme id={LOGO_ONLY} videos={[]} agenda={agenda} active={Boolean(middle && now?.middle === "logo")} />}
 
-      {agenda === null && started && <LogoIntro title="" hold={false} show />}
+      {!agenda && <LogoIntro title="" hold={false} show />}
       {other.current && (
         <ScreenSetup waiting={agenda === null} ready={Object.keys(photos).length} total={data?.list.length ?? 0} open={setup} onOpen={setSetup} onFullScreen={fullScreen} />
       )}

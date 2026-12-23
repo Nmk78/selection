@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getImageProps } from "next/image";
-import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useServerPeople } from "@/lib/agendaServer";
 import type { Item } from "@/lib/agenda";
 
 export type AgendaCandidate = {
@@ -24,8 +23,7 @@ const KEY = "pu_agenda_candidates";
 // The live event's candidates and finalists. The last answer is kept in this
 // browser, so the selection rounds still work if the hall's internet drops.
 export function useAgendaCandidates(): Kept | undefined {
-  const live = useQuery(api.candidates.getAll);
-  const finalists = useQuery(api.candidates.getFinalistIds);
+  const server = useServerPeople();
   const [kept, setKept] = useState<Kept>();
   useEffect(() => {
     try {
@@ -34,13 +32,14 @@ export function useAgendaCandidates(): Kept | undefined {
     } catch {}
   }, []);
   const fresh = useMemo((): Kept | undefined => {
-    if (!live || !finalists) return undefined;
+    if (!server) return undefined;
+    const { list: live, finalists } = server;
     const count = { male: 0, female: 0 };
     const list = [...live]
       .sort((a, b) => a._creationTime - b._creationTime)
       .map(({ _id, name, major, gender, profileImage, number }) => ({ _id, name, major, gender, profileImage, number, place: ++count[gender] }));
     return { list, finalists };
-  }, [live, finalists]);
+  }, [server]);
   useEffect(() => {
     try {
       if (fresh?.list.length) localStorage.setItem(KEY, JSON.stringify(fresh));
@@ -83,18 +82,26 @@ const sourceOf = (c: AgendaCandidate, large: boolean) =>
 
 // Downloads every candidate photo as soon as the big screen opens, and keeps the
 // files in this browser: showing one never waits for the internet, even after a
-// reload. Gives an address per candidate; the ones that failed are tried again.
+// reload. Gives an address per candidate. A photo that's here stays, whatever else
+// changes; failed ones are tried again, from the original file if need be.
 export function usePhotos(list?: AgendaCandidate[]): Record<string, string> {
-  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [urls, setUrls] = useState<Record<string, string>>({}); // by source
+  const have = useRef(new Map<string, string>());
   const large = isLarge();
-  const wanted = list?.map((c) => `${c._id} ${sourceOf(c, large)}`).join("\n") ?? "";
+  const wanted = list?.map((c) => `${sourceOf(c, large)} ${c.profileImage}`).join("\n") ?? "";
+
   useEffect(() => {
     if (!wanted) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
-    const made: string[] = [];
-    let left = wanted.split("\n").map((l) => l.split(" ") as [string, string]);
+    let left = [...new Set(wanted.split("\n"))].map((l) => l.split(" ") as [string, string]).filter(([src]) => !have.current.has(src));
+    let tries = 0;
 
+    const show = async (url: string) => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+    };
     const get = async (src: string) => {
       const cache = await caches.open("pu-agenda-photos").catch(() => null);
       const hit = await cache?.match(src);
@@ -102,38 +109,55 @@ export function usePhotos(list?: AgendaCandidate[]): Record<string, string> {
       if (!res.ok) throw new Error(String(res.status));
       if (!hit) await cache?.put(src, res.clone()).catch(() => {});
       const url = URL.createObjectURL(await res.blob());
-      made.push(url);
+      await show(url);
       return url;
     };
     const round = async () => {
       const queue = left;
       left = [];
+      tries++;
       // A few at a time, which is kinder to a slow connection
       await Promise.all(
         Array.from({ length: 4 }, async () => {
           for (let next = queue.shift(); next && live; next = queue.shift()) {
-            const [id, src] = next;
+            const [src, original] = next;
             try {
-              const url = await get(src);
-              const img = new Image();
-              img.src = url;
-              await img.decode();
-              if (live) setUrls((u) => ({ ...u, [id]: url }));
+              const url = await get(src).catch(async (e) => {
+                if (tries < 2) throw e;
+                await show(original);
+                return original;
+              });
+              have.current.set(src, url);
+              if (live) setUrls(Object.fromEntries(have.current));
             } catch {
               left.push(next);
             }
           }
         })
       );
-      if (live && left.length) timer = setTimeout(round, 4000);
+      if (live && left.length) timer = setTimeout(round, 3000);
     };
     void round();
     return () => {
       live = false;
       clearTimeout(timer);
-      made.forEach((u) => URL.revokeObjectURL(u));
-      setUrls({});
     };
   }, [wanted]);
-  return urls;
+
+  useEffect(() => {
+    const kept = have.current;
+    return () => {
+      kept.forEach((u) => u.startsWith("blob:") && URL.revokeObjectURL(u));
+      kept.clear();
+    };
+  }, []);
+
+  return useMemo(() => {
+    const byId: Record<string, string> = {};
+    list?.forEach((c) => {
+      const url = urls[sourceOf(c, large)];
+      if (url) byId[c._id] = url;
+    });
+    return byId;
+  }, [list, urls, large]);
 }

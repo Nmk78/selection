@@ -13,14 +13,17 @@ import { type AgendaCandidate, codeOf } from "./useAgendaCandidates";
 export function Board({ agenda, now, next }: { agenda: Agenda; now: Item; next?: Item }) {
   const t = useTranslations("agenda");
   const ending = agenda.pos.phase === "end" && Boolean(next);
+  const xl = themeOf(agenda.theme).xl;
   if (!isClassic(agenda))
     return (
-      <div className={cn("absolute inset-x-0 bottom-[calc(1.4*var(--u))] top-0 flex flex-col text-[color:var(--ink)] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-700", css.themed)}>
-        <div className="flex shrink-0 items-center gap-[calc(1.4*var(--u))] border-b-[length:calc(0.5*var(--u))] border-[color:var(--head-rule)] bg-[color:var(--head)] px-[calc(4*var(--u))] py-[calc(0.7*var(--u))] text-[color:var(--head-ink)]">
-          <Seal shine className="w-[calc(6*var(--u))] shrink-0" />
-          <span className={cn("shrink-0 font-quindelia text-[length:calc(3.8*var(--u))] leading-[1.3] portrait:text-[length:calc(3*var(--u))]", css.name)}>PU Selection</span>
-          {agenda.title && <span className="ml-auto line-clamp-1 text-right text-[length:calc(2.4*var(--u))] font-bold leading-[1.8] portrait:line-clamp-2 portrait:text-[length:calc(1.8*var(--u))]">{agenda.title}</span>}
-        </div>
+      <div className={cn(xl && "[--u:var(--ux)]", "absolute inset-x-0 bottom-[calc(1.4*var(--u))] top-0 flex flex-col text-[color:var(--ink)] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-700", css.themed)}>
+        {!xl && (
+          <div className="flex shrink-0 items-center gap-[calc(1.4*var(--u))] border-b-[length:calc(0.5*var(--u))] border-[color:var(--head-rule)] bg-[color:var(--head)] px-[calc(4*var(--u))] py-[calc(0.7*var(--u))] text-[color:var(--head-ink)]">
+            <Seal shine className="w-[calc(6*var(--u))] shrink-0" />
+            <span className={cn("shrink-0 font-quindelia text-[length:calc(3.8*var(--u))] leading-[1.3] portrait:text-[length:calc(3*var(--u))]", css.name)}>PU Selection</span>
+            {agenda.title && <span className="ml-auto line-clamp-1 text-right text-[length:calc(2.4*var(--u))] font-bold leading-[1.8] portrait:line-clamp-2 portrait:text-[length:calc(1.8*var(--u))]">{agenda.title}</span>}
+          </div>
+        )}
         <BoldLine label={t("now")} item={now} big={!ending} />
         {next && <BoldLine label={t("next")} item={next} big={ending} next />}
       </div>
@@ -93,7 +96,7 @@ function BoldLine({ label, item, big, next }: { label: string; item: Item; big: 
           {item.title}
         </h1>
         {item.by && (
-          <p className={cn("line-clamp-2 pb-[0.25em] font-bold leading-[1.6] portrait:line-clamp-3", next ? "text-[color:var(--next-by)]" : "text-[color:var(--by)]", !big ? "text-[length:calc(2.6*var(--u))]" : item.by.length > 45 ? "text-[length:calc(3.2*var(--u))]" : "text-[length:calc(3.8*var(--u))]")}>
+          <p className={cn("line-clamp-2 pb-[0.25em] font-bold leading-[1.6] portrait:line-clamp-4", next ? "text-[color:var(--next-by)]" : "text-[color:var(--by)]", !big ? "text-[length:calc(2.6*var(--u))]" : item.by.length > 45 ? "text-[length:calc(3.2*var(--u))]" : "text-[length:calc(3.8*var(--u))]")}>
             {item.by}
           </p>
         )}
@@ -165,11 +168,11 @@ export function Round({ item, agenda, people, photos }: { item: Item; agenda: Ag
               <li
                 key={p._id}
                 className={cn(
-                  "aspect-[3/4] min-w-0 max-w-[calc(4.2*var(--u))] flex-1 overflow-hidden rounded-[0.4vw] transition-[opacity,box-shadow] duration-500",
-                  i !== at ? "opacity-50" : bold ? "opacity-100 ring-[0.45vw] ring-[color:var(--ink)]" : "opacity-100 ring-[0.25vw] ring-white"
+                  "aspect-[3/4] min-w-0 max-w-[calc(4.2*var(--u))] flex-1 overflow-hidden rounded-[calc(0.4*var(--u))] transition-[opacity,box-shadow] duration-500",
+                  i !== at ? "opacity-50" : bold ? "opacity-100 ring-[length:calc(0.45*var(--u))] ring-[color:var(--ink)]" : "opacity-100 ring-[length:calc(0.25*var(--u))] ring-white"
                 )}
               >
-                <Picture src={photos[p._id]} className={cn("h-full w-full", css.boost)} />
+                <Picture src={photos[p._id]} className={cn("relative h-full w-full", css.boost)} />
               </li>
             ))}
           </ul>
@@ -204,9 +207,23 @@ function BoldPerson({ c }: { c: AgendaCandidate }) {
   );
 }
 
+/** A candidate's photo. Until it can be shown, the university logo is in its place, never an empty box. */
 function Picture({ src, className }: { src?: string; className: string }) {
-  // Until the photo has arrived: a plain tint, never a broken picture
-  if (!src) return <span className={cn("block bg-white/10", className)} />;
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" className={cn("object-cover", className)} />;
+  const [broken, setBroken] = useState<string>();
+  // The big screen's own copies (blob:) are complete already
+  const [loaded, setLoaded] = useState<string>();
+  const shown = Boolean(src) && broken !== src;
+  return (
+    <span className={cn("block overflow-hidden", className)}>
+      {!(shown && (loaded === src || src?.startsWith("blob:"))) && (
+        <span className="absolute inset-0 grid place-items-center bg-candidate-male-800">
+          <Seal className="w-[62%]" />
+        </span>
+      )}
+      {shown && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" onLoad={() => setLoaded(src)} onError={() => setBroken(src)} className="relative h-full w-full object-cover" />
+      )}
+    </span>
+  );
 }

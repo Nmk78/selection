@@ -38,7 +38,7 @@ export default function ThemePicker({ theme, boost, onTheme, onBoost }: { theme:
               )}
             >
               {/* The real board, drawn small: --u is a hundredth of this box's width */}
-              <span aria-hidden data-theme={t.id} className="pointer-events-none relative block aspect-video overflow-hidden rounded border border-gray-300 text-white [--u:1cqw] [container-type:inline-size]">
+              <span aria-hidden data-theme={t.id} className="pointer-events-none relative block aspect-video overflow-hidden rounded border border-gray-300 text-white [--u:1cqw] [--ux:1.15cqw] [container-type:inline-size]">
                 <span className={cn("absolute inset-0 block", css.themed, css.ground)} />
                 <Board agenda={{ ...SAMPLE, theme: t.id }} now={NOW} next={NEXT} />
               </span>

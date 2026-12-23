@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import {
   ArrowDown,
@@ -25,7 +25,7 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import Photo from "@/components/site/Photo";
@@ -64,6 +64,7 @@ import {
   writeAgendaFile,
 } from "@/lib/agenda";
 import { cn } from "@/lib/utils";
+import StagePreview from "./StagePreview";
 import ThemePicker from "./ThemePicker";
 import { useShared } from "./useAgendaSync";
 import { type AgendaCandidate, codeOf, peopleOf, useAgendaCandidates } from "./useAgendaCandidates";
@@ -80,7 +81,7 @@ const GROUP: Record<Group, string> = {
   all: "Everyone",
   male: "KS only",
   female: "QS only",
-  finalists: "Finalists",
+  finalists: "Top candidates",
   picked: "Chosen by hand",
 };
 
@@ -267,7 +268,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
   const now = agenda.items[at];
   const next = agenda.items[at + 1];
   const { phase } = agenda.pos;
-  const people = peopleOf(now, data);
+  const people = useMemo(() => peopleOf(now, data), [now, data]);
   const person = people[slideAt(agenda.slides[now.id] ?? 0, people.length)];
   const rounds = now.middle === "candidates";
   const on = phase === "middle";
@@ -288,6 +289,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
 
   return (
     <Panel
+      bodyClassName="sm:p-4"
       title="On the big screen"
       action={
         <span className="flex items-center gap-1.5 text-xs text-gray-600">
@@ -296,15 +298,22 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         </span>
       }
     >
-      <div aria-live="polite">
-        <p className="text-xs font-medium text-candidate-male-700">
-          Program {at + 1} of {agenda.items.length}
-        </p>
-        <p className="mt-0.5 break-words text-lg font-semibold leading-relaxed text-gray-900">{nameOf(now)}</p>
-        {now.by && <p className="text-sm leading-relaxed text-gray-700">{now.by}</p>}
+      <div className="z-10 bg-white lg:sticky lg:top-0 lg:-mx-4 lg:-mt-4 lg:px-4 lg:pb-3 lg:pt-4">
+        <StagePreview agenda={agenda} people={people} />
+        <div aria-live="polite" className="mt-3">
+          <p className="text-xs font-medium text-candidate-male-700">
+            Program {at + 1} of {agenda.items.length}
+          </p>
+          <p className="mt-0.5 break-words text-lg font-semibold leading-relaxed text-gray-900">{nameOf(now)}</p>
+          {now.by && <p className="text-sm leading-relaxed text-gray-700">{now.by}</p>}
+        </div>
+
+        <Button className="mt-3 h-14 w-full text-base" onClick={() => updateAgenda((a) => step(a, 1))} disabled={phase === "end" && !next}>
+          {main} <ArrowRight />
+        </Button>
       </div>
 
-      <div role="group" aria-label="Parts of this program" className="mt-3 overflow-hidden rounded-lg border border-gray-300">
+      <div role="group" aria-label="Parts of this program" className="mt-3 overflow-hidden rounded-lg border border-gray-300 lg:mt-0">
         <Part n={1} name="Intro" shows="This program, then the next" on={phase === "start"} onClick={() => part("start")} />
         <Part n={2} name="Middle" shows={shows} on={on} onClick={() => part("middle")}>
           <fieldset>
@@ -330,7 +339,30 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
               })}
             </div>
           </fieldset>
-          {rounds && !person && <p className="mt-2 text-xs text-amber-800">Nobody to show yet, so the agenda stays up.</p>}
+          {rounds && (
+            <fieldset className="mt-2">
+              <legend className={fieldLabel}>Who</legend>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(["all", "finalists"] as const).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    aria-pressed={now.group === g}
+                    onClick={() => change(now.id, { group: g })}
+                    className={cn(
+                      "min-h-10 rounded-md border px-2 text-left text-xs font-medium",
+                      focusRing,
+                      now.group === g ? "border-candidate-male-600 bg-candidate-male-50 text-candidate-male-800" : "border-gray-300 bg-white text-gray-700 hover:border-candidate-male-300"
+                    )}
+                  >
+                    {GROUP[g]}
+                  </button>
+                ))}
+              </div>
+              {now.group === "finalists" && <TopNote known={people.length > 0} />}
+            </fieldset>
+          )}
+          {rounds && !person && now.group !== "finalists" && <p className="mt-2 text-xs text-amber-800">Nobody to show yet, so the agenda stays up.</p>}
           {on && screen?.videoFailed && <p className="mt-2 text-xs text-amber-800">The video can&apos;t play, so the logo is showing. Press &quot;Restart&quot; to try again.</p>}
           {on && rounds && person && (
             <p className="mt-2 text-sm font-medium leading-relaxed text-gray-900">
@@ -359,9 +391,6 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         <Part n={3} name="Leaving" shows={next ? "The next program, in large" : "This program (it's the last one)"} on={phase === "end"} onClick={() => part("end")} />
       </div>
 
-      <Button className="mt-3 h-14 w-full text-base" onClick={() => updateAgenda((a) => step(a, 1))} disabled={phase === "end" && !next}>
-        {main} <ArrowRight />
-      </Button>
       <p className="mt-2 text-xs leading-relaxed text-gray-600">
         Next program: <span className="font-medium text-gray-900">{next ? nameOf(next) : "none, this is the last"}</span>
       </p>
@@ -434,6 +463,19 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         }}
       />
     </Panel>
+  );
+}
+
+/** Who the top candidates are, and what the admin has to do before they appear */
+function TopNote({ known }: { known: boolean }) {
+  const room = useQuery(api.metadata.getActive);
+  const men = room?.maleForSecondRound;
+  const women = room?.femaleForSecondRound;
+  return (
+    <p className={cn("mt-2 text-xs leading-relaxed", known ? "text-gray-600" : "text-amber-800")}>
+      {room ? `The top ${men} KS and top ${women} QS from the student votes, as set for this event. ` : ""}
+      {!known && "They fill in by themselves when you move the event to Second preview in Overview. Until then the agenda stays up."}
+    </p>
   );
 }
 
@@ -819,12 +861,7 @@ function WhoField({ item, data }: { item: Item; data: Data }) {
     <div>
       <span className={fieldLabel}>Who is shown</span>
       <Choices value={item.group} options={Object.entries(GROUP) as [Group, string][]} onChange={(group) => change(item.id, { group })} />
-      {item.group === "finalists" && data.finalists.length === 0 && (
-        <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-800">
-          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-          The finalists appear here by themselves once they are announced (Second preview). Until then the agenda stays up.
-        </p>
-      )}
+      {item.group === "finalists" && <TopNote known={data.finalists.length > 0} />}
       {item.group === "picked" && (
         <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5 xl:grid-cols-6">
           {everyone.map((c) => {
