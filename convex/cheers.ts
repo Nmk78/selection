@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { requireAdmin, getAdminUserId } from "./authz";
@@ -147,7 +148,15 @@ export const cheer = internalMutation({
         q.eq("candidateId", args.candidateId).eq("browserId", args.browserId)
       )
       .first();
-    if (mine) return { ok: false, code: "already" };
+    if (mine) {
+      // One cheer each, but it can be changed. It keeps its time and its place
+      // in the list, so changing it back and forth can't push it to the top.
+      if (mine.presetId === args.presetId) return { ok: true };
+      await ctx.db.patch(mine._id, { presetId: args.presetId });
+      await bumpCheerTotal(ctx, candidate.roomId, args.candidateId, mine.presetId, -1);
+      await bumpCheerTotal(ctx, candidate.roomId, args.candidateId, args.presetId, 1);
+      return { ok: true };
+    }
 
     const fromNetwork = await ctx.db
       .query("cheers")
@@ -213,7 +222,11 @@ export const forCandidate = query({
       .slice(0, RECENT_CHEERS)
       .map((c) => ({ id: c._id, text: presetText.get(c.presetId)!, createdAt: c.createdAt }));
 
-    let mine: { reaction: string | null; cheered: boolean } = { reaction: null, cheered: false };
+    let mine: { reaction: string | null; cheered: boolean; presetId: Id<"cheerPresets"> | null } = {
+      reaction: null,
+      cheered: false,
+      presetId: null,
+    };
     if (browserId) {
       const r = await ctx.db
         .query("reactions")
@@ -227,7 +240,7 @@ export const forCandidate = query({
           q.eq("candidateId", candidateId).eq("browserId", browserId)
         )
         .first();
-      mine = { reaction: r?.kind ?? null, cheered: myCheer !== null };
+      mine = { reaction: r?.kind ?? null, cheered: myCheer !== null, presetId: myCheer?.presetId ?? null };
     }
 
     return {
@@ -237,6 +250,30 @@ export const forCandidate = query({
       totalCheers,
       recent,
       mine,
+    };
+  },
+});
+
+// Every cheer for one candidate, newest first, a page at a time. Cheers sent with
+// a preset that was turned off or removed are left out, so a page can come back
+// shorter than asked for.
+export const listForCandidate = query({
+  args: { candidateId: v.id("candidates"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { candidateId, paginationOpts }) => {
+    const presetText = new Map(
+      (await ctx.db.query("cheerPresets").collect()).filter((p) => p.active).map((p) => [p._id, p.text])
+    );
+    const result = await ctx.db
+      .query("cheers")
+      .withIndex("by_candidate", (q) => q.eq("candidateId", candidateId))
+      .order("desc")
+      .paginate({ ...paginationOpts, numItems: Math.min(Math.max(1, paginationOpts.numItems), 50) });
+    return {
+      ...result,
+      // Only what the page shows: no browser ids or network hashes
+      page: result.page
+        .filter((c) => presetText.has(c.presetId))
+        .map((c) => ({ id: c._id, text: presetText.get(c.presetId)!, createdAt: c.createdAt })),
     };
   },
 });

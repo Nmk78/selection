@@ -1,6 +1,7 @@
 // Reactions and cheers are sent to Convex HTTP routes (convex/http.ts) so the
 // server can limit them per network. The browser id is a random value kept in
-// this browser; it lets someone change their reaction and stops repeat cheers.
+// this browser; it lets someone change their reaction or cheer later, and keeps it
+// to one of each. Clearing the browser's data starts a new id (accepted by the owner).
 
 const STORAGE_KEY = "pu_browser_id";
 

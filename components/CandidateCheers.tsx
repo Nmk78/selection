@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useQuery } from "convex/react";
+import { useEffect, useRef, useState } from "react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { useTranslations } from "next-intl";
-import { Check } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { toast } from "@/hooks/use-toast";
@@ -23,10 +23,68 @@ function useAgo() {
   };
 }
 
-export default function CandidateCheers({ candidateId, gender = "male" }: { candidateId: string; gender?: Gender }) {
+const PAGE = 20;
+
+// Every cheer, newest first, in a box that scrolls on its own. More load as the
+// end comes near, so a popular candidate doesn't cost a slow phone the whole list.
+function AllCheers({ candidateId, gender, total }: { candidateId: string; gender: Gender; total?: number }) {
   const t = useTranslations("cheers");
   const th = candidateTheme[gender];
   const ago = useAgo();
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.cheers.listForCandidate,
+    { candidateId: candidateId as Id<"candidates"> },
+    { initialNumItems: PAGE }
+  );
+  const box = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (status !== "CanLoadMore" || !end.current) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && loadMore(PAGE), {
+      root: box.current,
+      rootMargin: "120px",
+    });
+    io.observe(end.current);
+    return () => io.disconnect();
+  }, [status, loadMore, results.length]);
+
+  if (status === "LoadingFirstPage") return null;
+  return (
+    <div className="mt-6">
+      <p id="all-cheers" className={cn("mb-1 text-sm font-semibold", th.heading)}>
+        {t("all")}
+        {total ? <span className="ml-1.5 font-normal tabular-nums text-gray-500">{total}</span> : null}
+      </p>
+      {results.length === 0 && status === "Exhausted" ? (
+        <p className="py-2 text-sm text-gray-500">{t("none")}</p>
+      ) : (
+        <div
+          ref={box}
+          role="region"
+          aria-labelledby="all-cheers"
+          tabIndex={0}
+          className={cn("-mx-2 max-h-[19rem] overflow-y-auto rounded-xl px-2 outline-none focus-visible:ring-2", th.focus)}
+        >
+          <ul>
+            {results.map((c) => (
+              <li key={c.id} className={cn("flex items-center justify-between gap-3 border-b py-2.5 text-sm text-gray-700 last:border-0", th.divider)}>
+                <span className="min-w-0 break-words">{c.text}</span>
+                <time className="shrink-0 text-xs text-gray-500">{ago(c.createdAt)}</time>
+              </li>
+            ))}
+          </ul>
+          <div ref={end} className="flex justify-center">
+            {status === "LoadingMore" && <Loader2 className="my-2 h-4 w-4 text-gray-400 motion-safe:animate-spin" aria-hidden />}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function CandidateCheers({ candidateId, gender = "male" }: { candidateId: string; gender?: Gender }) {
+  const t = useTranslations("cheers");
+  const th = candidateTheme[gender];
   const [browserId, setBrowserId] = useState<string>();
   useEffect(() => setBrowserId(getBrowserId()), []);
 
@@ -59,7 +117,11 @@ export default function CandidateCheers({ candidateId, gender = "male" }: { cand
     setPendingReaction(undefined);
   };
 
+  // The one picked, shown at once while it is being sent
+  const myCheer = sending ?? data?.mine.presetId ?? null;
+
   const cheer = async (presetId: string) => {
+    if (presetId === myCheer) return;
     setSending(presetId);
     const r = await sendCheer(candidateId, presetId);
     if (r.ok) track("cheer_sent");
@@ -121,13 +183,13 @@ export default function CandidateCheers({ candidateId, gender = "male" }: { cand
                 key={p.id}
                 type="button"
                 onClick={() => cheer(p.id)}
-                disabled={data.mine.cheered || sending !== null}
+                disabled={sending !== null}
+                aria-pressed={myCheer === p.id}
                 className={cn(
                   "inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-1",
                   th.preset,
                   th.focus,
-                  !data.mine.cheered && th.reactionOff,
-                  data.mine.cheered && "cursor-default opacity-70"
+                  myCheer === p.id ? cn("shadow-sm", th.reactionOn) : th.reactionOff
                 )}
               >
                 <span>{p.text}</span>
@@ -143,24 +205,7 @@ export default function CandidateCheers({ candidateId, gender = "male" }: { cand
         </div>
       )}
 
-      {/* Recent */}
-      {data && (
-        <div className="mt-6">
-          <p className={cn("mb-1 text-sm font-semibold", th.heading)}>{t("recent")}</p>
-          {data.recent.length === 0 ? (
-            <p className="py-2 text-sm text-gray-500">{t("none")}</p>
-          ) : (
-            <ul>
-              {data.recent.map((c) => (
-                <li key={c.id} className={cn("flex items-center justify-between gap-3 border-b py-2.5 text-sm text-gray-700 last:border-0", th.divider)}>
-                  <span>{c.text}</span>
-                  <time className="shrink-0 text-xs text-gray-500">{ago(c.createdAt)}</time>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <AllCheers candidateId={candidateId} gender={gender} total={data?.totalCheers} />
     </section>
   );
 }

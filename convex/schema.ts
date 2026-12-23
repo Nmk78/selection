@@ -182,7 +182,7 @@ export default defineSchema({
     .index("by_candidate_kind", ["candidateId", "kind"])
     .index("by_room", ["roomId"]),
 
-  // One preset cheer per browser per candidate (same limits as reactions).
+  // One preset cheer per browser per candidate, which can be changed (same limits as reactions).
   cheers: defineTable({
     roomId: v.id("metadata"),
     candidateId: v.id("candidates"),
