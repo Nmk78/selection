@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import { type Agenda, type PlayPlace, type VideoRef, readPlace, savePlace, useVideoUrl } from "@/lib/agenda";
+import { type Agenda, LOGO_ONLY, type PlayPlace, type VideoRef, readPlace, savePlace, useVideoUrl } from "@/lib/agenda";
 import { cn } from "@/lib/utils";
 import css from "./stage.module.css";
 
@@ -115,6 +115,14 @@ export function LogoIntro({ title, hold, show }: { title: string; hold: boolean;
   );
 }
 
+/** What the middle of a song is doing right now, for the status line */
+export type ShowStatus =
+  | { kind: "logo" | "noVideo" }
+  | { kind: "opening" | "unreadable" | "retrying"; name: string }
+  | { kind: "soon"; name: string; left: number }
+  | { kind: "video"; name: string; time: number; length: number };
+export type StatusRef = { current: (() => ShowStatus) | null };
+
 /**
  * The middle of songs and dances: the animated logo, then the video, then round
  * again (with several videos, the next one each time). It is one long programme:
@@ -124,7 +132,7 @@ export function LogoIntro({ title, hold, show }: { title: string; hold: boolean;
  * The logo is also the safety net. With no video, a missing or unplayable file,
  * or one that freezes, it simply stays up; "Logo again" gives the video another try.
  */
-export function Programme({ id, videos, agenda, active, onFailed }: { id: string; videos: VideoRef[]; agenda: Agenda; active: boolean; onFailed?: (failed: boolean) => void }) {
+export function Programme({ id, videos, agenda, active, onFailed, status }: { id: string; videos: VideoRef[]; agenda: Agenda; active: boolean; onFailed?: (failed: boolean) => void; status?: StatusRef }) {
   const [first] = useState(() => readPlace(id));
   const [stage, setStage] = useState(first.stage);
   const [index, setIndex] = useState(first.index);
@@ -132,6 +140,8 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
   const [broken, setBroken] = useState<string[]>([]);
   const place = useRef<PlayPlace>(first);
   const el = useRef<HTMLVideoElement>(null);
+  const unreadable = useRef(new Set<string>()); // files this browser can't play at all
+  const logoSince = useRef(0);
   const starts = useRef(0); // counts "start over", so an older logo timer can't undo it
   const isRun = (n: number) => starts.current === n;
   const run = active && agenda.playing;
@@ -167,6 +177,7 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
   useEffect(() => {
     if (!run || showVideo) return;
     const since = Date.now();
+    logoSince.current = since;
     const before = place.current.elapsed;
     const mine = starts.current;
     const timer = ready
@@ -200,20 +211,56 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, showVideo, url, cycle]);
 
-  // A video that stops moving for a while has frozen: back to the logo
+  // The browser pauses a video while its window is covered or in the background.
+  // That's no fault of the video: start it again as soon as it can be seen.
   useEffect(() => {
     if (!run || !showVideo) return;
+    const again = () => document.visibilityState === "visible" && el.current?.paused && void el.current.play().catch(() => {});
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
     let last = -1;
     let still = 0;
     const timer = setInterval(() => {
-      const t = el.current?.currentTime ?? -1;
-      still = t === last ? still + 1 : 0;
-      last = t;
-      if (still >= 6) markBroken();
+      const v = el.current;
+      if (!v || document.visibilityState !== "visible") return void (still = 0);
+      still = v.currentTime === last ? still + 1 : 0;
+      last = v.currentTime;
+      // Not moving: nudge it, and only after a good while call it frozen
+      if (still > 0 && still % 3 === 0) void v.play().catch(() => {});
+      if (still >= 15) markBroken();
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("focus", again);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, showVideo, url, cycle]);
+
+  // A video that stopped gets another try by itself; a file this browser can't read doesn't
+  useEffect(() => {
+    if (!broken.some((b) => !unreadable.current.has(b))) return;
+    const timer = setTimeout(() => setBroken((all) => all.filter((b) => unreadable.current.has(b))), 8000);
+    return () => clearTimeout(timer);
+  }, [broken]);
+
+  // What to say in the status line at the bottom of the big screen
+  useEffect(() => {
+    if (!active || !status) return;
+    const mine = (): ShowStatus => {
+      if (videos.length === 0) return { kind: id === LOGO_ONLY ? "logo" : "noVideo" };
+      if (!video) return { kind: videos.every((v) => unreadable.current.has(v.id)) ? "unreadable" : "retrying", name: videos[0].name };
+      if (!ready) return { kind: "opening", name: video.name };
+      const v = el.current;
+      if (showVideo) return { kind: "video", name: video.name, time: v?.currentTime ?? 0, length: v && Number.isFinite(v.duration) ? v.duration : 0 };
+      const used = place.current.elapsed + (run ? Date.now() - logoSince.current : 0);
+      return { kind: "soon", name: video.name, left: Math.max(0, Math.ceil(seconds - used / 1000)) };
+    };
+    status.current = mine;
+    return () => {
+      if (status.current === mine) status.current = null;
+    };
+  });
 
   const startOver = (nextIndex: number) => {
     starts.current++;
@@ -234,6 +281,7 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
     if (type === "reset") startOver(0);
     else if (!active) return;
     else if (type === "restart") {
+      unreadable.current.clear();
       setBroken([]);
       startOver(index);
     }
@@ -265,7 +313,11 @@ export function Programme({ id, videos, agenda, active, onFailed }: { id: string
           onTimeUpdate={(e) => {
             if (run && showVideo && Math.abs(e.currentTarget.currentTime - place.current.time) > 1) save({ time: e.currentTarget.currentTime });
           }}
-          onError={markBroken}
+          onError={(e) => {
+            const code = e.currentTarget.error?.code;
+            if (video && (code === MediaError.MEDIA_ERR_DECODE || code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED)) unreadable.current.add(video.id);
+            markBroken();
+          }}
           onEnded={nextVideo}
           className={cn("absolute inset-0 h-full w-full bg-black object-contain transition-opacity duration-1000", css.boost, !showVideo && "opacity-0")}
         />

@@ -12,9 +12,10 @@ import {
 } from "@/lib/agenda";
 import { cn } from "@/lib/utils";
 import ScreenSetup from "./ScreenSetup";
+import StatusLine from "./StatusLine";
 import { useAgendaFollow } from "./useAgendaSync";
 import { Board, Round } from "./Board";
-import { Backdrop, LogoIntro, LogoOnError, Programme } from "./Stage";
+import { Backdrop, LogoIntro, LogoOnError, Programme, type ShowStatus } from "./Stage";
 import { themeOf } from "./themes";
 import { isLarge, peopleOf, useAgendaCandidates, usePhotos } from "./useAgendaCandidates";
 
@@ -40,6 +41,7 @@ function Screen() {
   const started = clicked || other.current;
   // On another device: a small bar for full screen and the video, while the mouse moves
   const [setup, setSetup] = useState(false);
+  const status = useRef<(() => ShowStatus) | null>(null);
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const report = (id: string) => (f: boolean) => setFailed((all) => (Boolean(all[id]) === f ? all : { ...all, [id]: f }));
 
@@ -79,11 +81,12 @@ function Screen() {
         {agenda && now && middle && people.length > 0 && <Round item={now} agenda={agenda} people={people} photos={photos} />}
       </LogoOnError>
       {agenda && (
-        <Programme id={SHARED} videos={agenda.videos} agenda={agenda} active={Boolean(middle && now?.middle === "video" && !now.video)} onFailed={report(SHARED)} />
+        <Programme id={SHARED} videos={agenda.videos} agenda={agenda} active={Boolean(middle && now?.middle === "video" && !now.video)} onFailed={report(SHARED)} status={status} />
       )}
       {agenda &&
-        own.map((i) => <Programme key={`${i.id}-${i.video!.id}`} id={i.id} videos={[i.video!]} agenda={agenda} active={Boolean(middle && i.id === now?.id)} onFailed={report(i.id)} />)}
-      {agenda && <Programme id={LOGO_ONLY} videos={[]} agenda={agenda} active={Boolean(middle && now?.middle === "logo")} />}
+        own.map((i) => <Programme key={`${i.id}-${i.video!.id}`} id={i.id} videos={[i.video!]} agenda={agenda} active={Boolean(middle && i.id === now?.id)} onFailed={report(i.id)} status={status} />)}
+      {agenda && <Programme id={LOGO_ONLY} videos={[]} agenda={agenda} active={Boolean(middle && now?.middle === "logo")} status={status} />}
+      {agenda && started && !setup && <StatusLine agenda={agenda} at={at} round={middle ? people.length : 0} status={status} here={Boolean(here)} />}
 
       {!agenda && <LogoIntro title="" hold={false} show />}
       {other.current && (

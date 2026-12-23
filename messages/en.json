@@ -446,6 +446,21 @@
     "askTitle": "Choose the How to Vote video?",
     "askBody": "It plays from this laptop, so it doesn't use the internet. The admin decides when it shows.",
     "startFull": "Start in full screen",
-    "withoutVideo": "Continue without a video"
+    "withoutVideo": "Continue without a video",
+    "status": {
+      "program": "Program {n} of {total}",
+      "intro": "Intro",
+      "leaving": "Leaving",
+      "agenda": "Agenda",
+      "logo": "Logo",
+      "noVideo": "Logo, because no video is chosen on this laptop",
+      "opening": "Opening {name}",
+      "soon": "Logo, {name} starts in {left}s",
+      "unreadable": "Logo, because this laptop can't play {name}. Use an MP4 (H.264) video",
+      "retrying": "Logo, {name} stopped and is being tried again",
+      "candidates": "Candidates ({count})",
+      "paused": "Paused by the admin",
+      "offline": "No internet, waiting to catch up"
+    }
   }
 }

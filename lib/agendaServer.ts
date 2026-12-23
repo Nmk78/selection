@@ -25,9 +25,11 @@ type People = {
 type Store = {
   people: (People & { heard: number }) | null;
   asked: Shared | null; /** The newest change of ours the server has answered */ sentAt: number;
+  /** Whether the server answered the last times it was asked */
+  heard: boolean;
 };
 
-let store: Store = { people: null, asked: null, sentAt: 0 };
+let store: Store = { people: null, asked: null, sentAt: 0, heard: true };
 const listeners = new Set<() => void>();
 const empty: Store = store;
 function setStore(change: Partial<Store>) {
@@ -41,7 +43,7 @@ const subscribe = (l: () => void) => {
 export const noteSent = (at: number) => at > store.sentAt && setStore({ sentAt: at });
 
 /** For tests: forget everything heard so far */
-export const forgetServer = () => setStore({ people: null, asked: null, sentAt: 0 });
+export const forgetServer = () => setStore({ people: null, asked: null, sentAt: 0, heard: true });
 
 export const plainClient = () => new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
@@ -75,6 +77,9 @@ function useSame(list?: People["list"], finalists?: People["finalists"]): People
   return last.current;
 }
 
+/** false once the server hasn't answered several times in a row */
+export const useHeardLately = () => useSyncExternalStore(subscribe, () => store.heard, () => true);
+
 /** Keeps asking while the page is in view. Once per page; phones are left to the live connection. */
 export function useAskServer(on: boolean) {
   useEffect(() => {
@@ -82,11 +87,14 @@ export function useAskServer(on: boolean) {
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     let turn = 0;
+    let missed = 0;
     const client = plainClient();
     const ask = async () => {
       try {
         if (document.visibilityState === "visible") {
           const live = await inTime(client.query(api.agenda.live, {}));
+          missed = 0;
+          if (!store.heard) setStore({ heard: true });
           if (live && (live.at !== store.asked?.live.at || live.tag !== store.asked.live.tag)) {
             const plan = await inTime(client.query(api.agenda.plan, {}));
             if (plan && !stop) setStore({ asked: { plan, live } });
@@ -102,6 +110,7 @@ export function useAskServer(on: boolean) {
         }
       } catch {
         // No internet right now; what's on screen stays
+        if (++missed >= 3 && store.heard && !stop) setStore({ heard: false });
       }
       if (!stop) timer = setTimeout(ask, EVERY);
     };

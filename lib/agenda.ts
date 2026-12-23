@@ -425,6 +425,9 @@ export const deleteVideo = (id: string) => videos("readwrite", (s) => s.delete(i
 /** Free the space of videos no section uses any more */
 export async function tidyVideos(a: Agenda) {
   const used = new Set([...a.videos, ...a.items.flatMap((i) => (i.video ? [i.video] : []))].map((v) => v.id));
+  // The dashboard may be open on the projector's laptop too: keep the video chosen there
+  const mine = readMyVideo();
+  if (mine) used.add(mine.id);
   const stored = await videos("readonly", (s) => s.getAllKeys());
   await Promise.all(stored.map(String).filter((id) => !used.has(id)).map(deleteVideo));
 }

@@ -80,6 +80,12 @@
 :global([data-theme]:not([data-theme="classic"])) .intro .spark[data-side] { --o: 1 !important; display: block; width: 1.8vw !important; height: 1.8vw !important; background: var(--dot-a); }
 :global([data-theme]:not([data-theme="classic"])) .intro .spark[data-side="b"] { width: 1.1vw !important; height: 1.1vw !important; background: var(--dot-b); }
 
+/* The pale status line: readable from the laptop, easy to overlook from the hall */
+.status { color: var(--next-ink, var(--ink)); opacity: 0.5; }
+.status[data-on="round"] { color: var(--ink); }
+.status[data-on="logo"] { color: var(--intro-ink); }
+.status[data-on="video"] { color: #ffffff; opacity: 0.6; text-shadow: 0 0 0.3em #000000, 0 0 0.15em #000000; }
+
 /* KS and QS numbers */
 .code { color: var(--ks-ink); background: var(--ks); }
 .code[data-gender="female"] { color: var(--qs-ink); background: var(--qs); }
