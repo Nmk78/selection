@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { command, goTo, moveItem, moveSlide, newAgenda, newItem, parseAgenda, readAgendaFile, slideAt, step, toggleBoard, withItems, writeAgendaFile, type Agenda } from "@/lib/agenda";
+import { command, goTo, moveItem, moveSlide, newAgenda, newItem, parseAgenda, readAgendaFile, slideAt, step, withItems, writeAgendaFile, type Agenda } from "@/lib/agenda";
 
 const make = () =>
   newAgenda("Event", [
@@ -11,49 +11,43 @@ const make = () =>
 const at = (a: Agenda) => `${a.items.find((i) => i.id === a.pos.id)!.title}:${a.pos.phase}`;
 
 describe("agenda steps", () => {
-  it("shows the board before and after every middle part", () => {
+  it("takes every program through intro, middle and leaving", () => {
     let a = make();
     const seen = [at(a)];
     for (let n = step(a, 1); n !== a; n = step(a, 1)) seen.push(at((a = n)));
-    expect(seen).toEqual([
-      "Opening:start", "Song:start", "Song:middle", "Song:end", "Round:start", "Round:middle", "Round:end", "Dance:start", "Dance:middle", "Dance:end",
-    ]);
+    expect(seen).toEqual(["Opening", "Song", "Round", "Dance"].flatMap((t) => [`${t}:start`, `${t}:middle`, `${t}:end`]));
   });
 
-  it("interrupts with the board and carries on in the same middle", () => {
-    const playing = goTo(make(), make().items[0].id);
-    const song = step(step(playing, 1), 1);
-    expect(at(song)).toBe("Song:middle");
-    const board = toggleBoard(song);
-    expect(at(board)).toBe("Song:end");
-    expect(at(toggleBoard(board))).toBe("Song:middle");
-    // No restart order was given, so the player just carries on
-    expect(toggleBoard(board).command).toEqual(song.command);
-  });
-
-  it("keeps each round's place while the board is up, and plays again after a pause", () => {
+  it("goes straight to any part, and the middle carries on where it was", () => {
     const a = make();
-    const round = moveSlide(goTo(a, a.items[2].id, "middle"), a.items[2].id, 3);
-    const back = toggleBoard(toggleBoard({ ...round, playing: false }));
-    expect(back.slides[a.items[2].id]).toBe(3);
+    const id = a.items[2].id;
+    const round = { ...moveSlide(goTo(a, id, "middle"), id, 3), playing: false };
+    const back = goTo(goTo(round, id, "end"), id, "middle");
+    expect(at(back)).toBe("Round:middle");
+    expect(back.slides[id]).toBe(3);
     expect(back.playing).toBe(true);
+    expect(back.command).toEqual(round.command);
   });
 
-  it("has no middle to open in an agenda-only section", () => {
-    expect(at(toggleBoard(make()))).toBe("Opening:start");
+  it("stays in the middle when what it shows is changed live", () => {
+    const a = goTo(make(), "none");
+    const song = step(step(step(step(a, 1), 1), 1), 1);
+    expect(at(song)).toBe("Song:middle");
+    const logo = withItems(song, song.items.map((i) => (i.title === "Song" ? { ...i, middle: "logo" as const } : i)));
+    expect(at(logo)).toBe("Song:middle");
   });
 
   it("moves sections without losing the current one", () => {
-    const a = step(make(), 1);
+    const a = goTo(make(), "x");
     const m = moveItem(a, a.items[3].id, 0);
     expect(m.items.map((i) => i.title)).toEqual(["Dance", "Opening", "Song", "Round"]);
-    expect(at(m)).toBe("Song:start");
+    expect(at(m)).toBe("Opening:start");
   });
 
-  it("hands over when the current section is removed or loses its middle", () => {
-    const a = step(step(make(), 1), 1);
-    expect(at(withItems(a, a.items.filter((i) => i.title !== "Song")))).toBe("Round:start");
-    expect(at(withItems(a, a.items.map((i) => ({ ...i, middle: "agenda" as const }))))).toBe("Song:start");
+  it("hands over to the following program when the current one is removed", () => {
+    const a = make();
+    const song = goTo(a, a.items[1].id, "middle");
+    expect(at(withItems(song, song.items.filter((i) => i.title !== "Song")))).toBe("Round:start");
   });
 
   it("numbers orders so each is followed once", () => {

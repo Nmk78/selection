@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "@/hooks/use-toast";
 import { useAdminAuthHeaders } from "@/lib/useAdminAuthHeaders";
+import { codeOf } from "@/components/agenda/useAgendaCandidates";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog, EmptyHint, ErrorNote, serverMessage } from "./shared";
 import { isJudging, isStudentVoting } from "@/convex/rounds";
@@ -323,7 +324,13 @@ export default function CandidateForm({ closeModal, candidateId, onDirtyChange }
               {formData.gender === "male" ? "KS number" : "QS number"} <span className="text-gray-400">optional</span>
             </Label>
             <Input id="number" name="number" type="number" inputMode="numeric" min="1" max="999" step="1" value={formData.number} onChange={handleInputChange} className={cn(inputClass, "sm:max-w-[10rem]")} aria-describedby="number-help" />
-            <p id="number-help" className="text-xs text-gray-500">Leave it empty if it isn&apos;t decided yet. You can add it later.</p>
+            <p id="number-help" className="text-xs text-gray-500">
+              {Number(formData.number) >= 1 ? (
+                <>Shown as <span className="font-semibold text-gray-700">{codeOf({ gender: formData.gender, number: Math.floor(Number(formData.number)) })}</span>.</>
+              ) : (
+                <>Leave it empty if it isn&apos;t decided yet. You can add it later.</>
+              )}
+            </p>
           </div>
 
           <div className="grid grid-cols-3 gap-3 sm:gap-5">

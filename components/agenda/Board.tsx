@@ -151,7 +151,7 @@ export function Round({ item, agenda, people, photos }: { item: Item; agenda: Ag
           <div key={c._id} className="flex min-h-0 flex-1 flex-col justify-center motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-8 motion-safe:duration-700">
             {/* No number yet: just the name */}
             {codeOf(c) && (
-              <p className={cn("text-[length:calc(11*var(--u))] font-bold leading-none tracking-tight tabular-nums", c.gender === "male" ? "text-candidate-male-300" : "text-candidate-female-300")}>
+              <p className={cn("text-[length:calc(11*var(--u))] font-bold leading-none tracking-normal tabular-nums", c.gender === "male" ? "text-candidate-male-300" : "text-candidate-female-300")}>
                 {codeOf(c)}
               </p>
             )}
@@ -186,7 +186,7 @@ function BoldPerson({ c }: { c: AgendaCandidate }) {
     <div className="flex min-h-0 flex-1 flex-col items-start justify-center px-[calc(3.5*var(--u))] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-8 motion-safe:duration-700">
       {/* No number yet: just the name, larger */}
       {code && (
-        <p data-gender={c.gender} className={cn("whitespace-nowrap py-[calc(1.2*var(--u))] text-[length:calc(12*var(--u))] font-extrabold leading-none tracking-tight tabular-nums", css.code)}>
+        <p data-gender={c.gender} className={cn("whitespace-nowrap py-[calc(1.2*var(--u))] text-[length:calc(12*var(--u))] portrait:text-[length:calc(10.5*var(--u))] font-extrabold leading-none tracking-normal tabular-nums", css.code)}>
           {code}
         </p>
       )}

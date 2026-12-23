@@ -49,15 +49,21 @@ export function useAgendaCandidates(): Kept | undefined {
   return fresh ?? kept;
 }
 
-/** "KS 3" (King Selection) or "QS 3" (Queen Selection); empty while there is no number yet */
+/** "KS003" (King Selection) or "QS003" (Queen Selection); empty while there is no number yet */
 export const codeOf = (c: Pick<AgendaCandidate, "gender" | "number">) =>
-  c.number === undefined ? "" : `${c.gender === "male" ? "KS" : "QS"} ${c.number}`;
+  c.number === undefined ? "" : `${c.gender === "male" ? "KS" : "QS"}${String(c.number).padStart(3, "0")}`;
 
-/** KS before QS; numbered ones by number, then the rest as they were added */
+/**
+ * KS001, QS001, KS002, QS002… and so on. Those without a number yet come after, in
+ * the same way, by the order they were added.
+ */
 const inOrder = (x: AgendaCandidate, y: AgendaCandidate) =>
-  x.gender !== y.gender ? (x.gender === "male" ? -1 : 1) : (x.number ?? Infinity) === (y.number ?? Infinity) ? x.place - y.place : (x.number ?? Infinity) - (y.number ?? Infinity);
+  Number(x.number === undefined) - Number(y.number === undefined) ||
+  (x.number ?? x.place) - (y.number ?? y.place) ||
+  Number(x.gender === "female") - Number(y.gender === "female") ||
+  x.place - y.place;
 
-/** Who a selection round shows, in order: KS 1, KS 2… then QS 1, QS 2… (or as picked) */
+/** Who a selection round shows, in order (or as picked) */
 export function peopleOf(item: Item, data?: Kept): AgendaCandidate[] {
   if (!data || item.middle !== "candidates") return [];
   if (item.group === "picked") {

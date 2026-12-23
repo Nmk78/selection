@@ -15,7 +15,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
  * What a section shows between its two agenda boards.
  * video: the animated logo, then the How to Vote video. logo: only the animated
  * logo. candidates: photos from the website.
- * agenda: nothing of its own, the board stays up.
+ * agenda: nothing of its own, the board stays up in the middle too.
  */
 export const MIDDLES = ["video", "logo", "candidates", "agenda"] as const;
 export type Middle = (typeof MIDDLES)[number];
@@ -24,9 +24,13 @@ export type Middle = (typeof MIDDLES)[number];
 export const GROUPS = ["all", "male", "female", "finalists", "picked"] as const;
 export type Group = (typeof GROUPS)[number];
 
-/** start: the board as a section begins. middle: its own part. end: the board again. */
-export type Phase = "start" | "middle" | "end";
-export const phasesOf = (m: Middle): Phase[] => (m === "agenda" ? ["start"] : ["start", "middle", "end"]);
+/**
+ * Every program has the same three parts.
+ * start (Intro): this program, then the next. middle: what the admin chose to show.
+ * end (Leaving): the board again, with the next program in large.
+ */
+export const PHASES = ["start", "middle", "end"] as const;
+export type Phase = (typeof PHASES)[number];
 
 export type VideoRef = { id: string; name: string };
 
@@ -98,22 +102,16 @@ export const indexOfNow = (a: Agenda) => Math.max(0, a.items.findIndex((i) => i.
 
 /** Go to a step. Middles aren't reset: they carry on from where they stopped. */
 export function goTo(a: Agenda, id: string, phase: Phase = "start"): Agenda {
-  const item = a.items.find((i) => i.id === id);
-  if (!item) return a;
-  return { ...a, pos: { id, phase: phasesOf(item.middle).includes(phase) ? phase : "start" }, playing: true };
+  if (!a.items.some((i) => i.id === id)) return a;
+  return { ...a, pos: { id, phase }, playing: true };
 }
 
 /** One step on (1) or back (-1). Stays put at either end. */
 export function step(a: Agenda, by: 1 | -1): Agenda {
-  const steps = a.items.flatMap((i) => phasesOf(i.middle).map((phase) => ({ id: i.id, phase })));
+  const steps = a.items.flatMap((i) => PHASES.map((phase) => ({ id: i.id, phase })));
   const at = steps.findIndex((s) => s.id === a.pos.id && s.phase === a.pos.phase);
   const to = steps[at + by];
   return to ? goTo(a, to.id, to.phase) : a;
-}
-
-/** Interrupt the middle with the board, or go (back) into the middle. */
-export function toggleBoard(a: Agenda): Agenda {
-  return goTo(a, a.pos.id, a.pos.phase === "middle" ? "end" : "middle");
 }
 
 export const moveSlide = (a: Agenda, id: string, by: number): Agenda => ({
@@ -124,8 +122,7 @@ export const moveSlide = (a: Agenda, id: string, by: number): Agenda => ({
 /** Change the list, keeping the current step valid. A removed current section hands over to the one after it. */
 export function withItems(a: Agenda, items: Item[]): Agenda {
   if (items.length === 0) return a;
-  const now = items.find((i) => i.id === a.pos.id);
-  if (now) return phasesOf(now.middle).includes(a.pos.phase) ? { ...a, items } : goTo({ ...a, items }, now.id);
+  if (items.some((i) => i.id === a.pos.id)) return { ...a, items };
   return goTo({ ...a, items }, items[Math.min(indexOfNow(a), items.length - 1)].id);
 }
 
@@ -214,7 +211,7 @@ export function parseAgenda(raw: string | null): Agenda | null {
 }
 function goToKeepingPlay(a: Agenda): Agenda {
   const now = a.items.find((i) => i.id === a.pos?.id);
-  if (now && phasesOf(now.middle).includes(a.pos.phase)) return a;
+  if (now && PHASES.includes(a.pos.phase)) return a;
   return goTo(a, (now ?? a.items[0]).id);
 }
 
@@ -267,7 +264,7 @@ export function useAgenda(): Agenda | null | undefined {
 
 /**
  * Keys for the control page. Presentation clickers send PageDown / PageUp.
- *   → PageDown Space: on   ← PageUp: back   A: board on / off   ↑ ↓: candidate   P: pause
+ *   → PageDown Space: on   ← PageUp: back   1 2 3: Intro, Middle, Leaving   ↑ ↓: candidate   P: pause
  */
 export function useAgendaKeys(enabled = true) {
   useEffect(() => {
@@ -282,7 +279,7 @@ export function useAgendaKeys(enabled = true) {
         : e.key === "ArrowLeft" || e.key === "PageUp" ? (a) => step(a, -1)
         : e.key === "ArrowDown" ? (a) => moveSlide(a, a.pos.id, 1)
         : e.key === "ArrowUp" ? (a) => moveSlide(a, a.pos.id, -1)
-        : e.key.toLowerCase() === "a" ? toggleBoard
+        : e.key === "1" || e.key === "2" || e.key === "3" ? (a) => goTo(a, a.pos.id, PHASES[Number(e.key) - 1])
         : e.key.toLowerCase() === "p" ? (a) => ({ ...a, playing: !a.playing })
         : undefined;
       if (!change) return;

@@ -38,6 +38,7 @@ import {
   type Group,
   type Item,
   type Middle,
+  type Phase,
   type VideoRef,
   clearPlaces,
   command,
@@ -70,10 +71,10 @@ import { type AgendaCandidate, codeOf, peopleOf, useAgendaCandidates } from "./u
 type Data = ReturnType<typeof useAgendaCandidates>;
 
 const MIDDLE: Record<Middle, { label: string; short: string; icon: typeof Film }> = {
+  logo: { label: "Logo", short: "Logo", icon: Sparkles },
   video: { label: "Logo + How to Vote video", short: "Logo + video", icon: Film },
-  logo: { label: "Logo only", short: "Logo only", icon: Sparkles },
   candidates: { label: "Candidate photos", short: "Candidates", icon: Users },
-  agenda: { label: "Agenda only", short: "Agenda only", icon: ListOrdered },
+  agenda: { label: "Keep the agenda up", short: "Agenda", icon: ListOrdered },
 };
 const GROUP: Record<Group, string> = {
   all: "Everyone",
@@ -97,7 +98,7 @@ export default function AgendaControl() {
   const [open, setOpen] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Item | null>(null);
   const [incoming, setIncoming] = useState<{ title: string; items: Item[] } | null>(null);
-  const [setUp, setSetUp] = useState(true);
+  const [setUp, setSetUp] = useState(false);
   const shared = useShared();
   // With nothing here yet, first see whether another device already has an agenda
   const [waited, setWaited] = useState(false);
@@ -175,7 +176,7 @@ export default function AgendaControl() {
       {agenda === undefined || (agenda === null && !shared.known && !waited) ? (
         <SkeletonRows rows={6} className="mt-6" />
       ) : agenda === null ? (
-        <EmptyHint className="mt-6 py-16" title="No agenda yet" description="Upload your agenda as a JSON file, or start with one section and add the rest here.">
+        <EmptyHint className="mt-6 py-16" title="No agenda yet" description="Upload your agenda as a JSON file, or start with one program and add the rest here.">
           {uploadButton}
           <Button variant="outline" onClick={() => saveAgenda(newAgenda("", [newItem({ title: "Opening", middle: "agenda" })]), shared.at)}>
             <Plus /> Start by hand
@@ -188,7 +189,7 @@ export default function AgendaControl() {
             <details open={setUp} onToggle={(e) => setSetUp(e.currentTarget.open)} className="group">
               <summary className={cn("flex w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm font-semibold text-gray-900 [&::-webkit-details-marker]:hidden", focusRing)}>
                 <ChevronDown className="h-4 w-4 text-gray-500 transition-transform group-open:rotate-180" aria-hidden />
-                Look, video and candidate numbers
+                Settings: look, video, KS and QS numbers
               </summary>
               <div className="mt-3 grid grid-cols-1 items-start gap-4">
                 <LookPanel agenda={agenda} />
@@ -218,7 +219,7 @@ export default function AgendaControl() {
                 setOpen(it.id);
               }}
             >
-              <Plus /> Add a section
+              <Plus /> Add a program
             </Button>
           </div>
           <div className="order-1 lg:sticky lg:top-24 lg:order-2 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
@@ -243,8 +244,8 @@ export default function AgendaControl() {
       <ConfirmDialog
         open={incoming !== null}
         onOpenChange={(o) => !o && setIncoming(null)}
-        title={`Replace the agenda with ${incoming?.items.length ?? 0} sections?`}
-        description="The new agenda starts from its first section. The shared videos and the look are kept; changes made to sections here are lost."
+        title={`Replace the agenda with ${incoming?.items.length ?? 0} programs?`}
+        description="The new agenda starts from its first program. The shared videos and the look are kept; changes made to programs here are lost."
         confirmLabel="Replace"
         onConfirm={() => {
           if (!incoming) return;
@@ -270,8 +271,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
   const person = people[slideAt(agenda.slides[now.id] ?? 0, people.length)];
   const rounds = now.middle === "candidates";
   const on = phase === "middle";
-  const has = now.middle !== "agenda";
-  const go = (by: 1 | -1) => () => updateAgenda((a) => step(a, by));
+  const part = (to: Phase) => updateAgenda((a) => goTo(a, a.pos.id, to));
 
   const openScreen = () => {
     // An empty address finds the window if it's already open, without reloading
@@ -282,12 +282,9 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
     w?.focus();
   };
 
-  // The one big button always says what it will do
-  const main = on
-    ? { label: "Show the agenda", icon: <ListOrdered /> }
-    : phase === "start" && has
-      ? { label: rounds ? "Show the candidates" : now.middle === "logo" ? "Start the logo" : "Start logo and video", icon: <Play /> }
-      : { label: "Next section", icon: <ArrowRight /> };
+  // The one big button does whatever comes next, and says so
+  const main = phase === "start" ? "Go to the middle" : on ? "Go to leaving" : next ? "Start the next program" : "End of the agenda";
+  const shows = now.middle === "agenda" ? "The agenda stays up" : MIDDLE[now.middle].label;
 
   return (
     <Panel
@@ -299,69 +296,90 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         </span>
       }
     >
-      <Button variant={screen ? "outline" : "default"} className="w-full" onClick={openScreen}>
-        <MonitorPlay /> {screen ? "Bring the big screen forward" : "Open the big screen"}
-      </Button>
-      {blocked && <ErrorNote className="mt-2">The browser blocked the window. Allow pop-ups for this site, then try again.</ErrorNote>}
-      {screen && screen.total > 0 && (
-        <p className={cn("mt-2 text-xs", screen.ready < screen.total ? "text-amber-800" : "text-gray-600")}>
-          Candidate photos ready: {screen.ready} of {screen.total}
-        </p>
-      )}
-
-      <div className="mt-3 rounded-lg bg-candidate-male-50 p-3" aria-live="polite">
+      <div aria-live="polite">
         <p className="text-xs font-medium text-candidate-male-700">
-          {at + 1} of {agenda.items.length} · {on ? MIDDLE[now.middle].label : "Agenda: now and next"}
+          Program {at + 1} of {agenda.items.length}
         </p>
         <p className="mt-0.5 break-words text-lg font-semibold leading-relaxed text-gray-900">{nameOf(now)}</p>
         {now.by && <p className="text-sm leading-relaxed text-gray-700">{now.by}</p>}
-        {on && person && (
-          <p className="mt-1 text-sm font-medium text-gray-900">
-            {[codeOf(person), person.name].filter(Boolean).join(" · ")}
+      </div>
+
+      <div role="group" aria-label="Parts of this program" className="mt-3 overflow-hidden rounded-lg border border-gray-300">
+        <Part n={1} name="Intro" shows="This program, then the next" on={phase === "start"} onClick={() => part("start")} />
+        <Part n={2} name="Middle" shows={shows} on={on} onClick={() => part("middle")}>
+          <fieldset>
+            <legend className={fieldLabel}>Show in the middle</legend>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(Object.keys(MIDDLE) as Middle[]).map((m) => {
+                const { icon: Icon, short } = MIDDLE[m];
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={now.middle === m}
+                    onClick={() => change(now.id, { middle: m, video: undefined })}
+                    className={cn(
+                      "flex min-h-10 items-center gap-1.5 rounded-md border px-2 text-left text-xs font-medium",
+                      focusRing,
+                      now.middle === m ? "border-candidate-male-600 bg-candidate-male-50 text-candidate-male-800" : "border-gray-300 bg-white text-gray-700 hover:border-candidate-male-300"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden /> {short}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          {rounds && !person && <p className="mt-2 text-xs text-amber-800">Nobody to show yet, so the agenda stays up.</p>}
+          {on && screen?.videoFailed && <p className="mt-2 text-xs text-amber-800">The video can&apos;t play, so the logo is showing. Press &quot;Restart&quot; to try again.</p>}
+          {on && rounds && person && (
+            <p className="mt-2 text-sm font-medium leading-relaxed text-gray-900">
+              {[codeOf(person), person.name].filter(Boolean).join(" · ")}{" "}
+              <span className="font-normal text-gray-600">
+                ({slideAt(agenda.slides[now.id] ?? 0, people.length) + 1} of {people.length})
+              </span>
+            </p>
+          )}
+          {on && now.middle !== "agenda" && (
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              <Button variant="outline" size="sm" className="px-1.5 text-xs" onClick={() => updateAgenda((a) => (rounds ? moveSlide(a, now.id, -1) : command(a, "restart")))}>
+                {rounds ? <ArrowUp /> : <RotateCcw />} {rounds ? "Before" : "Restart"}
+              </Button>
+              <Button variant="outline" size="sm" className="px-1.5 text-xs" onClick={() => updateAgenda((a) => ({ ...a, playing: !a.playing }))}>
+                {agenda.playing ? <Pause /> : <Play />} {agenda.playing ? "Pause" : "Play"}
+              </Button>
+              {now.middle !== "logo" && (
+                <Button variant="outline" size="sm" className="px-1.5 text-xs" onClick={() => updateAgenda((a) => (rounds ? moveSlide(a, now.id, 1) : command(a, "skip")))}>
+                  {rounds ? <ArrowDown /> : <SkipForward />} {rounds ? "After" : "Skip"}
+                </Button>
+              )}
+            </div>
+          )}
+        </Part>
+        <Part n={3} name="Leaving" shows={next ? "The next program, in large" : "This program (it's the last one)"} on={phase === "end"} onClick={() => part("end")} />
+      </div>
+
+      <Button className="mt-3 h-14 w-full text-base" onClick={() => updateAgenda((a) => step(a, 1))} disabled={phase === "end" && !next}>
+        {main} <ArrowRight />
+      </Button>
+      <p className="mt-2 text-xs leading-relaxed text-gray-600">
+        Next program: <span className="font-medium text-gray-900">{next ? nameOf(next) : "none, this is the last"}</span>
+      </p>
+      <Button variant="ghost" size="sm" className="-ml-2 mt-1 text-gray-600" disabled={at === 0} onClick={() => updateAgenda((a) => goTo(a, a.items[indexOfNow(a) - 1]?.id ?? ""))}>
+        <ArrowLeft /> Previous program
+      </Button>
+
+      <div className="mt-3 border-t border-gray-200 pt-3">
+        <Button variant={screen ? "outline" : "default"} className="w-full" onClick={openScreen}>
+          <MonitorPlay /> {screen ? "Bring this laptop's screen forward" : "Open the big screen here"}
+        </Button>
+        {blocked && <ErrorNote className="mt-2">The browser blocked the window. Allow pop-ups for this site, then try again.</ErrorNote>}
+        {screen && screen.total > 0 && (
+          <p className={cn("mt-2 text-xs", screen.ready < screen.total ? "text-amber-800" : "text-gray-600")}>
+            Candidate photos ready: {screen.ready} of {screen.total}
           </p>
         )}
-        {on && rounds && !person && <p className="mt-1 text-xs text-amber-800">Nobody to show yet, so the agenda stays up.</p>}
-        {on && screen?.videoFailed && (
-          <p className="mt-1 text-xs text-amber-800">The video can&apos;t play, so the logo is showing. Press &quot;Logo again&quot; to try it once more.</p>
-        )}
-        {on && !agenda.playing && <p className="mt-1 text-xs font-medium text-amber-800">Paused</p>}
-        <p className="mt-2 border-t border-candidate-male-100 pt-2 text-xs leading-relaxed text-gray-600">Next: {next ? nameOf(next) : "end of the agenda"}</p>
       </div>
-
-      <Button className="mt-3 h-14 w-full text-base" onClick={go(1)} disabled={!on && !next && !(phase === "start" && has)}>
-        {main.icon} {main.label}
-      </Button>
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <Button variant="outline" onClick={go(-1)} disabled={at === 0 && phase === "start"}>
-          <ArrowLeft /> {phase === "end" ? "Carry on" : "Back"}
-        </Button>
-        <Button variant="outline" disabled={!on} onClick={() => updateAgenda((a) => ({ ...a, playing: !a.playing }))}>
-          {agenda.playing ? <Pause /> : <Play />} {agenda.playing ? "Pause" : "Play"}
-        </Button>
-        {on && (
-          <>
-            <Button variant="outline" onClick={() => updateAgenda((a) => (rounds ? moveSlide(a, now.id, -1) : command(a, "restart")))}>
-              {rounds ? <ArrowUp /> : <RotateCcw />} {rounds ? "Previous" : "Logo again"}
-            </Button>
-            <Button variant="outline" disabled={now.middle === "logo"} onClick={() => updateAgenda((a) => (rounds ? moveSlide(a, now.id, 1) : command(a, "skip")))}>
-              {rounds ? <ArrowDown /> : <SkipForward />} {rounds ? "Next person" : "Skip ahead"}
-            </Button>
-          </>
-        )}
-      </div>
-
-      <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-gray-600">
-        <dt className="font-medium text-gray-800">→ or Space</dt>
-        <dd>The big blue button</dd>
-        <dt className="font-medium text-gray-800">←</dt>
-        <dd>Back</dd>
-        <dt className="font-medium text-gray-800">A</dt>
-        <dd>Agenda on or off, any time</dd>
-        <dt className="font-medium text-gray-800">↑ ↓</dt>
-        <dd>Change candidate</dd>
-        <dt className="font-medium text-gray-800">P</dt>
-        <dd>Pause or play</dd>
-      </dl>
       <div className="mt-4 border-t border-gray-200 pt-3 text-xs leading-relaxed text-gray-600">
         <p className="flex items-center gap-1.5 font-medium text-gray-800">
           <Dot className={sent ? "bg-green-500" : "bg-amber-500"} />
@@ -386,6 +404,21 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
           <Copy /> {copied ? "Copied" : "Copy the page's link"}
         </Button>
       </div>
+      <details className="mt-3 text-xs text-gray-600">
+        <summary className={cn("w-fit cursor-pointer rounded font-medium text-gray-800", focusRing)}>Keyboard</summary>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          <dt className="font-medium text-gray-800">1, 2, 3</dt>
+          <dd>Intro, Middle, Leaving</dd>
+          <dt className="font-medium text-gray-800">→ or Space</dt>
+          <dd>The big blue button</dd>
+          <dt className="font-medium text-gray-800">←</dt>
+          <dd>One part back</dd>
+          <dt className="font-medium text-gray-800">↑ ↓</dt>
+          <dd>Candidate before or after</dd>
+          <dt className="font-medium text-gray-800">P</dt>
+          <dd>Pause or play</dd>
+        </dl>
+      </details>
       <Button variant="ghost" size="sm" className="-ml-2 mt-2 text-gray-600" onClick={() => setRestarting(true)}>
         <RotateCcw /> Reset the show
       </Button>
@@ -393,7 +426,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         open={restarting}
         onOpenChange={setRestarting}
         title="Reset the show?"
-        description="Goes to the first section and starts the logo, videos and candidates from the beginning. Do this after rehearsing. Your agenda and videos are kept."
+        description="Goes to the first program and starts the logo, videos and candidates from the beginning. Do this after rehearsing. Your agenda and videos are kept."
         confirmLabel="Reset"
         onConfirm={() => {
           clearPlaces();
@@ -401,6 +434,28 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
         }}
       />
     </Panel>
+  );
+}
+
+/** One of the three parts of a program: press it and the big screen shows it */
+function Part({ n, name, shows, on, onClick, children }: { n: number; name: string; shows: string; on: boolean; onClick: () => void; children?: React.ReactNode }) {
+  return (
+    <div className={cn("border-b border-gray-300 last:border-b-0", on && "bg-candidate-male-50/60")}>
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={onClick}
+        className={cn("flex w-full items-center gap-3 px-3 py-3 text-left", focusRing, "focus-visible:ring-inset focus-visible:ring-offset-0", !on && "hover:bg-gray-50")}
+      >
+        <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-bold", on ? "bg-candidate-male-600 text-white" : "bg-gray-200 text-gray-800")}>{n}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold text-gray-900">{name}</span>
+          <span className="block text-xs leading-relaxed text-gray-600">{shows}</span>
+        </span>
+        {on && <span className="shrink-0 rounded-full bg-candidate-male-600 px-2 py-0.5 text-xs font-semibold text-white">On screen</span>}
+      </button>
+      {children && <div className="px-3 pb-3">{children}</div>}
+    </div>
   );
 }
 
@@ -445,7 +500,7 @@ function VideosPanel({ agenda }: { agenda: Agenda }) {
           ]}
           onChange={(middle) => updateAgenda((a) => withItems(a, a.items.map((i) => (isAct(i) ? { ...i, middle } : i))))}
         />
-        <p className="mt-1.5 text-xs text-gray-600">You can also choose for one section by opening it in the list.</p>
+        <p className="mt-1.5 text-xs text-gray-600">You can change it for one program at any time.</p>
       </fieldset>
       <div className="mt-4 space-y-3 text-sm text-gray-700">
         <label className="flex items-center justify-between gap-2">
@@ -604,7 +659,7 @@ function Row({
             )}
           >
             {empty ? <TriangleAlert className="h-3.5 w-3.5" aria-hidden /> : <Icon className="h-3.5 w-3.5" aria-hidden />}
-            {item.middle === "candidates" ? `${GROUP[item.group]} (${count})` : item.middle === "video" && item.video ? "Own video" : short}
+            {item.middle === "candidates" ? `${GROUP[item.group]} (${count})` : short}
           </span>
           <ChevronDown className={cn("h-4 w-4 shrink-0 text-gray-400 transition-transform", open && "rotate-180")} aria-hidden />
         </button>
@@ -628,10 +683,9 @@ function Row({
             </label>
           </div>
           <fieldset>
-            <legend className={fieldLabel}>Between the agenda boards, show</legend>
-            <Choices value={item.middle} options={Object.entries(MIDDLE).map(([v, m]) => [v as Middle, m.label])} onChange={(middle) => change(item.id, { middle })} />
+            <legend className={fieldLabel}>Show in the middle</legend>
+            <Choices value={item.middle} options={Object.entries(MIDDLE).map(([v, m]) => [v as Middle, m.label])} onChange={(middle) => change(item.id, { middle, video: undefined })} />
           </fieldset>
-          {item.middle === "video" && <OwnVideo item={item} />}
           {item.middle === "candidates" && <WhoField item={item} data={data} />}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-sm text-gray-700">
@@ -650,7 +704,7 @@ function Row({
             </label>
             {onRemove && (
               <Button variant="ghost" size="sm" className="text-red-700 hover:bg-red-50 hover:text-red-800" onClick={onRemove}>
-                <Trash2 /> Remove section
+                <Trash2 /> Remove program
               </Button>
             )}
           </div>
@@ -678,32 +732,6 @@ function Choices<T extends string>({ value, options, onChange }: { value: T; opt
           {label}
         </button>
       ))}
-    </div>
-  );
-}
-
-function OwnVideo({ item }: { item: Item }) {
-  const old = item.video;
-  const set = (video?: VideoRef) => {
-    change(item.id, { video });
-    if (old) deleteVideo(old.id).catch(() => {});
-  };
-  return (
-    <div>
-      <span className={fieldLabel}>Video</span>
-      {old ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <VideoPreview video={old} />
-          <Button variant="outline" size="sm" onClick={() => set(undefined)}>
-            Use the How to Vote video
-          </Button>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-gray-700">
-          The How to Vote video.
-          <PickVideo label="Use a different one here" onPicked={set} />
-        </div>
-      )}
     </div>
   );
 }
