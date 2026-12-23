@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { Crown, Users } from "lucide-react";
 import { useQuery } from "convex/react";
 import { useTranslations } from "next-intl";
@@ -9,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import { useRouter } from "@/i18n/routing";
 import CandidateCard from "./CandidateCard";
 import EmptyState from "./site/EmptyState";
+import type { HomeInitial } from "@/lib/convex-server";
 import { cn } from "@/lib/utils";
 
 type Filter = "all" | "male" | "female";
@@ -21,14 +21,14 @@ function hash(s: string) {
 }
 
 // The production gallery: the filter pill on the right, then the cards rising in
-// one after another (again whenever the filter changes).
-export default function CandidateGallery({ filter = "all" }: { filter?: string }) {
+// one after another (again whenever the filter changes). The rise is plain CSS, so
+// cards that come with the page show before its JavaScript has loaded.
+export default function CandidateGallery({ filter = "all", initial }: { filter?: string; initial?: HomeInitial }) {
   const tHome = useTranslations("home");
   const router = useRouter();
-  const reduce = useReducedMotion();
-  const all = useQuery(api.candidates.getAll);
-  const finalistIds = useQuery(api.candidates.getFinalistIds);
-  const mixes = useQuery(api.cheers.roomBreakdown);
+  const all = useQuery(api.candidates.getAll) ?? initial?.candidates;
+  const finalistIds = useQuery(api.candidates.getFinalistIds) ?? initial?.finalistIds;
+  const mixes = useQuery(api.cheers.roomBreakdown) ?? initial?.mixes;
   const active: Filter = filter === "male" || filter === "female" ? filter : "all";
 
   const ordered = useMemo(() => [...(all ?? [])].sort((a, b) => hash(a._id) - hash(b._id)), [all]);
@@ -93,29 +93,24 @@ export default function CandidateGallery({ filter = "all" }: { filter?: string }
       ) : shown.length === 0 ? (
         <EmptyState title={tHome("noCandidates")} description={tHome("noCandidatesDesc")} />
       ) : (
-        <motion.div
+        <div
           key={active}
-          initial="hidden"
-          animate="shown"
-          variants={{ shown: { transition: { staggerChildren: reduce ? 0 : 0.06 } } }}
           className="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8 lg:grid-cols-3 xl:grid-cols-4"
         >
-          {shown.map((c) => (
-            <motion.div
+          {shown.map((c, i) => (
+            <div
               key={c._id}
-              variants={{
-                hidden: reduce ? { opacity: 0 } : { opacity: 0, y: 24 },
-                shown: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" } },
-              }}
+              className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-6 motion-safe:fill-mode-backwards motion-safe:duration-300 motion-safe:ease-out"
+              style={{ animationDelay: `${i * 60}ms` }}
             >
               <CandidateCard
                 candidate={c}
                 isFinalist={showFinalists && (finalistIds?.includes(c._id) ?? false)}
                 mix={mixes?.[c._id]}
               />
-            </motion.div>
+            </div>
           ))}
-        </motion.div>
+        </div>
       )}
     </section>
   );

@@ -1,9 +1,18 @@
 import { Metadata } from "next";
 import ResultsContent from "./ResultsContent";
-import { getTranslations } from "next-intl/server";
+import { getResultsInitial } from "@/lib/convex-server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("results");
+// Kept close to visitors and remade in the background at most every 10 seconds
+export const revalidate = 10;
+
+type Props = {
+  params: Promise<{ locale: string }>;
+};
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "results" });
   
   return {
     title: `${t("title")} - PU Selection`,
@@ -26,11 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-type Props = {
-  params: Promise<{ locale: string }>;
-};
-
 export default async function ResultsPage({ params }: Props) {
-  await params; // Ensure params are awaited (required in Next.js 15)
-  return <ResultsContent />;
+  setRequestLocale((await params).locale);
+  return <ResultsContent initial={await getResultsInitial()} />;
 }

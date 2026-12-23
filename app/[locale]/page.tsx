@@ -1,10 +1,19 @@
 import { Metadata } from "next";
 import HomeContent from "../HomeContent";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { getHomeInitial } from "@/lib/convex-server";
 import { jsonLd as toJsonLd } from "@/lib/jsonLd";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("metadata");
+// Kept close to visitors and remade in the background at most every 10 seconds
+export const revalidate = 10;
+
+type Props = {
+  params: Promise<{ locale: string }>;
+};
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "metadata" });
   
   return {
     title: t("title"),
@@ -37,7 +46,9 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function Home() {
+export default async function Home({ params }: Props) {
+  setRequestLocale((await params).locale);
+  const initial = await getHomeInitial();
   const baseUrl = process.env.BASE_URL || "http://localhost:3000";
 
   // Structured data for SEO
@@ -63,7 +74,7 @@ export default function Home() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLd) }}
       />
-      <HomeContent />
+      <HomeContent initial={initial} />
     </>
   );
 }

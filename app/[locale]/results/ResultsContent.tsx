@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { Steps } from "@/components/site/RoundSteps";
 import { normalizeRound, resultsOut } from "@/convex/rounds";
 import { scoringRuleOf } from "@/convex/scoreCalculation";
+import type { ResultsInitial } from "@/lib/convex-server";
 import { jsonLd as toJsonLd } from "@/lib/jsonLd";
 
 // What the page says while the winners aren't out yet, per step
@@ -71,10 +72,12 @@ function WinnerTile({
   );
 }
 
-export default function ResultsContent() {
+export default function ResultsContent({ initial }: { initial?: ResultsInitial }) {
   const t = useTranslations("results");
-  const metadata = useQuery(api.metadata.getActive);
-  const top = useQuery(api.candidates.getTopCandidates);
+  // The live answer once it arrives (null: no event); until then what came with the page
+  const live = useQuery(api.metadata.getActive);
+  const metadata = live === undefined ? initial?.room : live;
+  const top = useQuery(api.candidates.getTopCandidates) ?? initial?.top;
 
   const header = <PageHeader title={t("title")} description={metadata?.title ?? t("subtitle")} />;
 

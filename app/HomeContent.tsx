@@ -1,8 +1,7 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, CalendarClock, Crown, Hourglass, Trophy } from "lucide-react";
 import { useQuery } from "convex/react";
 import { useLocale, useTranslations } from "next-intl";
@@ -10,6 +9,7 @@ import { api } from "@/convex/_generated/api";
 import { Link } from "@/i18n/routing";
 import CarouselComponent from "@/components/Carousel";
 import CandidateGallery from "@/components/CandidateCardContainer";
+import type { HomeInitial } from "@/lib/convex-server";
 import { cn } from "@/lib/utils";
 import { ROUNDS, Round, normalizeRound } from "@/convex/rounds";
 
@@ -97,7 +97,6 @@ function Milestones({ at }: { at: number }) {
 function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchive?: string }) {
   const t = useTranslations("home");
   const locale = useLocale();
-  const reduce = useReducedMotion();
   const my = locale === "my";
 
   const band = "relative bg-gradient-to-r from-candidate-male-700 via-candidate-female-700 to-candidate-male-700 text-white";
@@ -109,14 +108,7 @@ function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchiv
   const action = state === "none" ? (lastArchive ? { label: "hero.none.action", href: lastArchive } : undefined) : s.action;
 
   return (
-    <motion.section
-      key={state}
-      aria-labelledby="hero-title"
-      initial={reduce ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.35, ease: "easeOut" }}
-      className={band}
-    >
+    <section key={state} aria-labelledby="hero-title" className={band}>
       <div className="grid grid-cols-1 gap-6 px-5 py-7 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-12 md:px-10 md:py-9 lg:px-12">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-[13px] font-medium leading-5 text-white/90">
@@ -161,18 +153,31 @@ function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchiv
           </div>
         )}
       </div>
-    </motion.section>
+    </section>
   );
 }
 
-function HomeInner() {
+// Reads ?filter= (and the dev-only ?_round=) on its own, so the rest of the page
+// can be made ahead of time: a kept page doesn't know the visitor's address.
+function AddressReader({ onRead }: { onRead: (filter: string, round: string | null) => void }) {
   const sp = useSearchParams();
   const filter = sp.get("filter") ?? "all";
-  const roomRaw = useQuery(api.metadata.getActive);
+  const round = sp.get("_round");
+  useEffect(() => onRead(filter, round), [filter, round, onRead]);
+  return null;
+}
+
+function HomeInner({ initial }: { initial?: HomeInitial }) {
+  const [address, setAddress] = useState<{ filter: string; round: string | null }>({ filter: "all", round: null });
+  const onRead = useCallback((filter: string, round: string | null) => setAddress({ filter, round }), []);
+  const filter = address.filter;
+  // The live answer once it arrives; until then what came with the page
+  const roomLive = useQuery(api.metadata.getActive);
+  const roomRaw = roomLive === undefined ? initial?.room : roomLive;
   const archives = useQuery(api.archive.getArchiveMetadatas)?.data;
 
   // Dev only: ?_round=<round>, or ?_round=none for no event, previews each state of the hero
-  const forced = process.env.NODE_ENV !== "production" ? sp.get("_round") : null;
+  const forced = process.env.NODE_ENV !== "production" ? address.round : null;
   const room =
     forced === "none"
       ? null
@@ -185,20 +190,19 @@ function HomeInner() {
 
   return (
     <div className="mx-auto w-full max-w-7xl lg:px-4">
+      <Suspense fallback={null}>
+        <AddressReader onRead={onRead} />
+      </Suspense>
       {/* One frame, as in production: the photo strip with the band joined under it */}
       <div className="overflow-hidden shadow-sm md:mt-3 md:rounded-2xl">
-        {room !== null && <CarouselComponent />}
+        {room !== null && <CarouselComponent initial={initial?.images} seed={initial?.seed} />}
         <Hero state={state} lastArchive={last ? `/archive/${last.slug || last._id}` : undefined} />
       </div>
-      <CandidateGallery filter={filter} />
+      <CandidateGallery filter={filter} initial={initial} />
     </div>
   );
 }
 
-export default function HomeContent() {
-  return (
-    <Suspense fallback={<div className="h-[70vh]" />}>
-      <HomeInner />
-    </Suspense>
-  );
+export default function HomeContent({ initial }: { initial?: HomeInitial }) {
+  return <HomeInner initial={initial} />;
 }

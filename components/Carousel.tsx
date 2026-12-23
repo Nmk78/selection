@@ -7,25 +7,39 @@ import Autoplay from "embla-carousel-autoplay";
 import { api } from "@/convex/_generated/api";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "./ui/carousel";
 
+// Repeatable random numbers (mulberry32), so the server and the browser shuffle alike
+function randomFrom(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 // The photo strip at the top of the home page: every candidate photo, in a
 // shuffled order that stays put while you're on the page.
-export default function CarouselComponent() {
-  const images = useQuery(api.candidates.getAllImages);
+export default function CarouselComponent({ initial, seed = 1 }: { initial?: string[]; seed?: number }) {
+  const images = useQuery(api.candidates.getAllImages) ?? initial;
+  // One order for the whole visit, also when the live list replaces the first one
+  const [order] = useState(seed);
   // The strip is decoration, so a photo that fails to load is dropped, not shown as a placeholder
   const [broken, setBroken] = useState<Set<string>>(new Set());
   const plugin = useRef(Autoplay({ delay: 3500, stopOnInteraction: true, stopOnMouseEnter: true }));
 
   const shuffled = useMemo(() => {
     if (!images) return [];
-    const a = [...images];
+    const random = randomFrom(order);
+    const a = [...images].sort();
     for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(random() * (i + 1));
       [a[i], a[j]] = [a[j], a[i]];
     }
     // Every photo of the event, shuffled. They load lazily as the strip moves,
     // resized by next/image, so only what's been shown is downloaded.
     return a;
-  }, [images]);
+  }, [images, order]);
 
   // As in production: one photo across on phones, two on tablets, five on desktop,
   // edge to edge, each with its "3 / 40" counter

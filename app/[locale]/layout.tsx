@@ -8,7 +8,7 @@ import VercelAnalytics from "@/components/site/VercelAnalytics";
 import AnnouncementsBanner from "@/components/AnnouncementsBanner";
 import { NextStepProvider } from "nextstepjs";
 import { NextIntlClientProvider } from "next-intl";
-import { getMessages } from "next-intl/server";
+import { getMessages, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { locales } from "@/i18n";
 import LocaleHtmlUpdater from "@/components/LocaleHtmlUpdater";
@@ -95,6 +95,9 @@ export default async function LocaleLayout({
   if (!(locales as readonly string[]).includes(locale)) {
     notFound();
   }
+
+  // Lets pages be made ahead of time instead of on every visit
+  setRequestLocale(locale);
 
   // Providing all messages to the client
   // side is the easiest way to get started
