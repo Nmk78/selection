@@ -157,7 +157,7 @@ function CandidateStep({
   const hobbies = candidate.hobbies.map(plainText).filter(Boolean).join(", ");
 
   return (
-    <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-10">
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-10">
       {/* Phones: swipe through the photos, the next one peeking in; tap one to see it full screen */}
       <div className="md:hidden">
         <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
