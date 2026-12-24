@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Play } from "lucide-react";
 import {
   type Item,
   LOGO_ONLY,
+  PLAIN,
   SHARED,
   indexOfNow,
   useReportScreen,
@@ -15,7 +16,7 @@ import ScreenSetup from "./ScreenSetup";
 import StatusLine from "./StatusLine";
 import { useAgendaFollow } from "./useAgendaSync";
 import { Board, Round } from "./Board";
-import { Backdrop, LogoIntro, LogoOnError, Programme, type ShowStatus } from "./Stage";
+import { Backdrop, LogoIntro, LogoOnError, PictureCurve, pictureFilter, Programme, type ShowStatus } from "./Stage";
 import { themeOf } from "./themes";
 import { countPhotos, isLarge, peopleOf, useAgendaCandidates, usePhotos } from "./useAgendaCandidates";
 
@@ -73,9 +74,10 @@ function Screen() {
   return (
     <div
       data-theme={themeOf(agenda?.theme).id}
-      data-boost={agenda?.boost ?? 0}
+      style={{ "--picture": pictureFilter(agenda?.picture ?? PLAIN, "agenda-picture") ?? "none" } as CSSProperties}
       className={cn("fixed inset-0 z-[1000] overflow-hidden bg-candidate-male-900 text-white [--u:1vw] [--ux:1.15vw] portrait:[--u:2.1vw] portrait:[--ux:2.4vw]", started && !setup && "cursor-none")}
     >
+      <PictureCurve id="agenda-picture" dark={agenda?.picture.dark ?? 0} />
       <Backdrop mark={!(middle && people.length > 0)} />
       {/* A new step tries again after a failure */}
       <LogoOnError key={agenda ? `${agenda.pos.id}-${agenda.pos.phase}` : "none"} title={agenda?.title ?? ""}>

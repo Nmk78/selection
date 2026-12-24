@@ -56,10 +56,8 @@
 }
 .themed { --intro-title: var(--intro-ink); --wave-size: 0.3vw; --wave-o: 0.7; --wave-end: 1.2; --stroke: 0.035em; }
 
-/* Photo and video brightness (data-boost). The curves are in Stage.tsx. */
-:global([data-boost="1"]) .boost { filter: url(#agenda-boost-1) saturate(1.08); }
-:global([data-boost="2"]) .boost { filter: url(#agenda-boost-2) saturate(1.16); }
-:global([data-boost="3"]) .boost { filter: url(#agenda-boost-3) saturate(1.24); }
+/* Photos and videos, changed to suit the projector (pictureFilter in Stage.tsx) */
+.boost { filter: var(--picture, none); }
 
 .ground { background: var(--bg); }
 .ground.intro { background: var(--intro-bg); }

@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import { type Agenda, LOGO_ONLY, type PlayPlace, type VideoRef, readPlace, savePlace, useVideoUrl } from "@/lib/agenda";
+import { type Agenda, LOGO_ONLY, type Picture as PictureLook, type PlayPlace, type VideoRef, readPlace, savePlace, useVideoUrl } from "@/lib/agenda";
 import { cn } from "@/lib/utils";
 import css from "./stage.module.css";
 
@@ -27,32 +27,32 @@ const SPARKS = [
 export function Backdrop({ mark }: { mark: boolean }) {
   return (
     <>
-      <BoostCurves />
       <Ground mark={mark} />
     </>
   );
 }
 
-// New brightness for 0%, 10%, 20%… of the old. Lifts the middle tones, where faces
-// are, keeps the darks dark, and flattens towards white so skin doesn't burn out.
-const CURVES = [
-  "0 .10 .22 .35 .47 .575 .67 .76 .845 .925 1",
-  "0 .10 .24 .395 .53 .64 .735 .815 .885 .945 1",
-  "0 .11 .27 .45 .6 .715 .805 .875 .925 .965 1",
-];
+/**
+ * The CSS filter for photos and videos. The curve (an SVG filter with the same id)
+ * darkens or lightens the middle tones and keeps black black and white white.
+ */
+export function pictureFilter(p: PictureLook, id: string): string | undefined {
+  const parts = [p.dark !== 0 && `url(#${id})`, p.contrast !== 100 && `contrast(${p.contrast / 100})`, p.colour !== 100 && `saturate(${p.colour / 100})`].filter(Boolean);
+  return parts.length ? parts.join(" ") : undefined;
+}
 
-function BoostCurves() {
+export function PictureCurve({ dark, id }: { dark: number; id: string }) {
+  // 0 → 1 (no change), 5 → 2.2, 10 → 5
+  const exponent = 1.175 ** dark;
   return (
     <svg aria-hidden className="absolute h-0 w-0">
-      {CURVES.map((curve, i) => (
-        <filter key={curve} id={`agenda-boost-${i + 1}`} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
-          <feComponentTransfer>
-            <feFuncR type="table" tableValues={curve} />
-            <feFuncG type="table" tableValues={curve} />
-            <feFuncB type="table" tableValues={curve} />
-          </feComponentTransfer>
-        </filter>
-      ))}
+      <filter id={id} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="gamma" exponent={exponent} />
+          <feFuncG type="gamma" exponent={exponent} />
+          <feFuncB type="gamma" exponent={exponent} />
+        </feComponentTransfer>
+      </filter>
     </svg>
   );
 }

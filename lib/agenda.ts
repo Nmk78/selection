@@ -49,6 +49,20 @@ export type Item = {
   seconds: number;
 };
 
+/**
+ * dark: 0 leaves the brightness, up to 10 makes the middle tones darker, down to -5
+ * lighter. A projector that turns everything bright into white needs darker.
+ * contrast and colour are percentages, 100 = as it is.
+ */
+export type Picture = { dark: number; contrast: number; colour: number };
+export const PLAIN: Picture = { dark: 0, contrast: 100, colour: 100 };
+const within = (n: unknown, lo: number, hi: number, or: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : or);
+export const cleanPicture = (p?: Partial<Picture> | null): Picture => ({
+  dark: within(p?.dark, -5, 10, 0),
+  contrast: within(p?.contrast, 50, 250, 100),
+  colour: within(p?.colour, 0, 400, 100),
+});
+
 export type Agenda = {
   /** The event's name, under the logo */
   title: string;
@@ -62,8 +76,8 @@ export type Agenda = {
   playing: boolean;
   /** The look of the big screen (components/agenda/themes.ts) */
   theme: string;
-  /** Brightens photos and videos for a weak projector: 0 (off) to 3 */
-  boost: number;
+  /** How photos and videos are changed to suit the projector */
+  picture: Picture;
   /** Where each selection round is, so it carries on after the board was up */
   slides: Record<string, number>;
   /** One-off orders for the big screen; `n` goes up with each */
@@ -90,7 +104,7 @@ export function newAgenda(title: string, items: Item[]): Agenda {
     sound: false,
     playing: true,
     theme: "classic",
-    boost: 0,
+    picture: PLAIN,
     slides: {},
     command: { n: 0, type: "restart" },
     at: 0,
@@ -203,7 +217,7 @@ export function parseAgenda(raw: string | null): Agenda | null {
       .filter((i) => i && typeof i.id === "string" && MIDDLES.includes(i.middle))
       .map((i) => ({ ...newItem(), ...i }));
     if (items.length === 0) return null;
-    const parsed: Agenda = { ...newAgenda("", items), ...a, items };
+    const parsed: Agenda = { ...newAgenda("", items), ...a, picture: cleanPicture(a.picture), items };
     return goToKeepingPlay(parsed);
   } catch {
     return null;

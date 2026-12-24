@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { type CSSProperties, useMemo } from "react";
 import { getImageProps } from "next/image";
 import { Film, Pause } from "lucide-react";
 import { type Agenda, indexOfNow } from "@/lib/agenda";
 import { cn } from "@/lib/utils";
 import { Board, Round } from "./Board";
-import { Seal } from "./Stage";
+import { PictureCurve, pictureFilter, Seal } from "./Stage";
 import css from "./stage.module.css";
 import { themeOf } from "./themes";
 import { type AgendaCandidate } from "./useAgendaCandidates";
@@ -33,9 +33,10 @@ export default function StagePreview({ agenda, people }: { agenda: Agenda; peopl
       role="img"
       aria-label="Preview of the big screen"
       data-theme={themeOf(agenda.theme).id}
-      data-boost={agenda.boost}
+      style={{ "--picture": pictureFilter(agenda.picture, "agenda-picture-small") ?? "none" } as CSSProperties}
       className="relative isolate aspect-video w-full overflow-hidden rounded-lg border border-gray-300 text-white [--u:1cqw] [--ux:1.15cqw] [container-type:inline-size]"
     >
+      <PictureCurve id="agenda-picture-small" dark={agenda.picture.dark} />
       <div aria-hidden className={cn("absolute inset-0", css.themed, css.ground, logo && css.intro)} />
       <div aria-hidden className="pointer-events-none absolute inset-0">
         {logo ? (

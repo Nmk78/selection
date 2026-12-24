@@ -563,9 +563,9 @@ function LookPanel({ agenda }: { agenda: Agenda }) {
     <Panel title="Look of the big screen" description="Changes on every screen straight away. In a bright room, try the light and high-contrast ones first.">
       <ThemePicker
         theme={agenda.theme}
-        boost={agenda.boost}
+        picture={agenda.picture}
         onTheme={(theme) => updateAgenda((a) => ({ ...a, theme }))}
-        onBoost={(boost) => updateAgenda((a) => ({ ...a, boost }))}
+        onPicture={(picture) => updateAgenda((a) => ({ ...a, picture }))}
       />
     </Panel>
   );
