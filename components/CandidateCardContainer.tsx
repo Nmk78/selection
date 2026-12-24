@@ -27,14 +27,11 @@ export default function CandidateGallery({ filter = "all", initial }: { filter?:
   const tHome = useTranslations("home");
   const router = useRouter();
   const all = useQuery(api.candidates.getAll) ?? initial?.candidates;
-  const finalistIds = useQuery(api.candidates.getFinalistIds) ?? initial?.finalistIds;
   const mixes = useQuery(api.cheers.roomBreakdown) ?? initial?.mixes;
   const active: Filter = filter === "male" || filter === "female" ? filter : "all";
 
   const ordered = useMemo(() => [...(all ?? [])].sort((a, b) => hash(a._id) - hash(b._id)), [all]);
   const shown = active === "all" ? ordered : ordered.filter((c) => c.gender === active);
-  // A badge on every card says nothing, so only mark finalists when some didn't make it
-  const showFinalists = !!finalistIds && finalistIds.length > 0 && finalistIds.length < ordered.length;
   const count = (f: Filter) => (f === "all" ? ordered.length : ordered.filter((c) => c.gender === f).length);
 
   const options: { key: Filter; label: string }[] = [
@@ -105,7 +102,6 @@ export default function CandidateGallery({ filter = "all", initial }: { filter?:
             >
               <CandidateCard
                 candidate={c}
-                isFinalist={showFinalists && (finalistIds?.includes(c._id) ?? false)}
                 mix={mixes?.[c._id]}
               />
             </div>

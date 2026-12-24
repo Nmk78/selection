@@ -99,7 +99,7 @@ export default function RoundManager() {
             <>
               <p className="font-medium text-gray-900">Students can no longer vote.</p>
               <p>
-                The finalists (top {m} male and top {f} female by student votes) are fixed. They stay hidden until you announce them.
+                The finalists (top {m} male and top {f} female by student votes) are fixed. Only judges see them, from Second preview.
               </p>
             </>
           ),
@@ -110,7 +110,7 @@ export default function RoundManager() {
           label: "Announce finalists",
           body: (
             <>
-              <p>The top {m} male and {f} female become public on the site.</p>
+              <p>Judges can open the top {m} male and {f} female. The public pages don&apos;t show who they are.</p>
               <p>Judges still can&apos;t rate until you open Second vote.</p>
               {noCodesWarning}
             </>
@@ -180,7 +180,7 @@ export default function RoundManager() {
         return {
           title: "Hide the finalists?",
           label,
-          body: <p>The finalists are no longer shown on the site.</p>,
+          body: <p>Judges can no longer open the finalists.</p>,
         };
       case "second":
         return {

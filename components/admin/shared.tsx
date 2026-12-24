@@ -407,7 +407,7 @@ export const ROUND_PUBLIC: Record<Round, string> = {
   preview: "Candidates are on the site. Nobody can vote yet.",
   first: "Students vote with their keys: one King & Prince and one Queen & Princess each.",
   firstVotingClosed: "Student voting is closed. Finalists are not public yet.",
-  secondPreview: "The finalists are shown on the site. Judges can't rate yet.",
+  secondPreview: "Judges can see the finalists but not rate yet. Nothing changes for the public.",
   second: "Judges rate the finalists with their codes.",
   secondVotingClosed: "Judging is closed. Winners are not public yet.",
   result: "The winners are published on the site.",

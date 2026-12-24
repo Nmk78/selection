@@ -77,7 +77,7 @@
       "counting": {
         "label": "Voting closed",
         "title": "Counting the votes",
-        "desc": "Thank you for voting. The finalists are announced soon."
+        "desc": "Thank you for voting. The results are announced soon."
       },
       "finalists": {
         "label": "Finalists announced",
@@ -266,10 +266,10 @@
     "crownedAs": "{title} of {event}",
     "inProgressJudge": "The judges are rating the finalists now. The King, Queen, Prince and Princess appear here as soon as judging ends.",
     "inProgressPreview": "Voting hasn't started yet. Winners are announced here when the results are out.",
-    "inProgressCounting": "Student voting is closed. The finalists are announced soon.",
+    "inProgressCounting": "Student voting is closed. The results are announced soon.",
     "inProgressFinalists": "The finalists are announced. The judges rate them next.",
     "inProgressJudgeDone": "Judging is closed. The King, Queen, Prince and Princess are announced here soon.",
-    "inProgressSoon": "Voting has closed. The King, Queen, Prince and Princess are announced here soon.",
+    "inProgressSoon": "Student voting is closed. The results are announced soon.",
     "decidedByCombined": "Winners chosen by student votes and the judges' ratings together."
   },
   "policy": {
@@ -408,10 +408,10 @@
   "voteStatus": {
     "closed": "Voting isn't open right now",
     "preview": "Voting opens soon. Check back when the first round starts.",
-    "firstVotingClosed": "Student voting has closed. The finalists are being worked out.",
-    "secondPreview": "Finalists are announced. The judges rate them next.",
-    "second": "Judges are rating the finalists. Winners are announced after.",
-    "secondVotingClosed": "Judging has closed. Results are coming soon.",
+    "firstVotingClosed": "Student voting has closed. The results are announced soon.",
+    "secondPreview": "Student voting has closed. The results are announced soon.",
+    "second": "Student voting has closed. The results are announced soon.",
+    "secondVotingClosed": "Student voting has closed. The results are announced soon.",
     "result": "Results are out.",
     "first": "Voting is open.",
     "seeResults": "See the results"

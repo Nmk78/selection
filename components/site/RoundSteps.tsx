@@ -2,11 +2,11 @@
 
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { StoredRound, finalistsAnnounced, resultsOut } from "@/convex/rounds";
+import { StoredRound, normalizeRound, resultsOut } from "@/convex/rounds";
 
 // Students → Judges → Results, with the current stage dark. The 7-step round
-// timeline folds into these 3: First preview / vote / close are Students,
-// Second preview / vote / close are Judges, Result is Results.
+// timeline folds into these 3: First preview / vote are Students, everything
+// from First close to Second close is Judges, Result is Results.
 export function Steps({ round }: { round?: StoredRound | null }) {
   const t = useTranslations("home");
   const steps = [t("stepVoting"), t("stepJudge"), t("stepResult")];
@@ -15,9 +15,9 @@ export function Steps({ round }: { round?: StoredRound | null }) {
       ? -1
       : resultsOut(round)
         ? 2
-        : finalistsAnnounced(round)
-          ? 1
-          : 0;
+        : normalizeRound(round) === "preview" || normalizeRound(round) === "first"
+          ? 0
+          : 1;
   return (
     <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
       {steps.map((label, i) => (

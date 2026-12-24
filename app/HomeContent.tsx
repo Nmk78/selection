@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, CalendarClock, Crown, Hourglass, Trophy } from "lucide-react";
+import { ArrowRight, CalendarClock, Hourglass, Trophy } from "lucide-react";
 import { useQuery } from "convex/react";
 import { useLocale, useTranslations } from "next-intl";
 import { api } from "@/convex/_generated/api";
@@ -13,24 +13,24 @@ import type { HomeInitial } from "@/lib/convex-server";
 import { cn } from "@/lib/utils";
 import { ROUNDS, Round, normalizeRound } from "@/convex/rounds";
 
-// What the public sees. The judging round is never announced: secondPreview,
-// second and secondVotingClosed all show as "finalists".
-type HeroState = "none" | "preview" | "first" | "counting" | "finalists" | "result";
+// What the public sees. Finalists and winners are announced together, so from
+// First close until Result everything stays the same: only judges see finalists.
+type HeroState = "none" | "preview" | "first" | "counting" | "result";
 
 const PUBLIC: Record<Round, HeroState> = {
   preview: "preview",
   first: "first",
   firstVotingClosed: "counting",
-  secondPreview: "finalists",
-  second: "finalists",
-  secondVotingClosed: "finalists",
+  secondPreview: "counting",
+  second: "counting",
+  secondVotingClosed: "counting",
   result: "result",
 };
 
 // Keys are under `home.hero`, except the few reused from the old banner
 const STATES: Record<
   HeroState,
-  { live?: boolean; icon?: typeof Crown; label: string; title: string; desc: string; action?: { label: string; href: string }; at: number }
+  { live?: boolean; icon?: typeof Trophy; label: string; title: string; desc: string; action?: { label: string; href: string }; at: number }
 > = {
   none: { icon: CalendarClock, label: "hero.none.label", title: "title", desc: "hero.none.desc", at: -1 },
   preview: { icon: CalendarClock, label: "hero.preview.label", title: "hero.preview.title", desc: "hero.preview.desc", at: 0 },
@@ -43,14 +43,13 @@ const STATES: Record<
     at: 1,
   },
   counting: { icon: Hourglass, label: "hero.counting.label", title: "hero.counting.title", desc: "hero.counting.desc", at: 1.5 },
-  finalists: { icon: Crown, label: "hero.finalists.label", title: "hero.finalists.title", desc: "hero.finalists.desc", at: 2 },
   result: {
     icon: Trophy,
     label: "hero.result.label",
     title: "hero.result.title",
     desc: "discoverChampions",
     action: { label: "ctaResults", href: "/results" },
-    at: 3,
+    at: 2,
   },
 };
 
@@ -63,11 +62,11 @@ function LiveDot() {
   );
 }
 
-// The public milestones as one quiet line: Candidates · Voting · Finalists · Results.
-// `at` is where the event stands; 1.5 is "voting done, finalists not out yet".
+// The public milestones as one quiet line: Candidates · Voting · Results.
+// `at` is where the event stands; 1.5 is "voting done, results not out yet".
 function Milestones({ at }: { at: number }) {
   const t = useTranslations("home");
-  const labels = [t("hero.stepCandidates"), t("hero.stepVoting"), t("hero.stepFinalists"), t("stepResult")];
+  const labels = [t("hero.stepCandidates"), t("hero.stepVoting"), t("stepResult")];
   return (
     <ol aria-label={t("hero.progress")} className="flex items-center gap-2.5 text-[13px] leading-5">
       {labels.map((label, i) => {
