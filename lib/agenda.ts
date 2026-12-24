@@ -63,6 +63,14 @@ export const cleanPicture = (p?: Partial<Picture> | null): Picture => ({
   colour: within(p?.colour, 0, 400, 100),
 });
 
+export type Crop = { top: number; bottom: number };
+export const MAX_CROP = 40;
+/** One number, from an earlier version, counts for both edges */
+export const cleanCrop = (c?: Partial<Crop> | number | null): Crop => {
+  const { top, bottom } = typeof c === "number" ? { top: c, bottom: c } : (c ?? {});
+  return { top: within(top, 0, MAX_CROP, 10), bottom: within(bottom, 0, MAX_CROP, 10) };
+};
+
 export type Agenda = {
   /** The event's name, under the logo */
   title: string;
@@ -78,8 +86,8 @@ export type Agenda = {
   theme: string;
   /** How photos and videos are changed to suit the projector */
   picture: Picture;
-  /** Percent cut off the top and the bottom of videos, each */
-  videoCrop: number;
+  /** Percent cut off the top and the bottom of videos */
+  videoCrop: Crop;
   /** Where each selection round is, so it carries on after the board was up */
   slides: Record<string, number>;
   /** One-off orders for the big screen; `n` goes up with each */
@@ -107,7 +115,7 @@ export function newAgenda(title: string, items: Item[]): Agenda {
     playing: true,
     theme: "classic",
     picture: PLAIN,
-    videoCrop: 10,
+    videoCrop: { top: 10, bottom: 10 },
     slides: {},
     command: { n: 0, type: "restart" },
     at: 0,
@@ -220,7 +228,7 @@ export function parseAgenda(raw: string | null): Agenda | null {
       .filter((i) => i && typeof i.id === "string" && MIDDLES.includes(i.middle))
       .map((i) => ({ ...newItem(), ...i }));
     if (items.length === 0) return null;
-    const parsed: Agenda = { ...newAgenda("", items), ...a, picture: cleanPicture(a.picture), videoCrop: within(a.videoCrop, 0, 30, 10), items };
+    const parsed: Agenda = { ...newAgenda("", items), ...a, picture: cleanPicture(a.picture), videoCrop: cleanCrop(a.videoCrop), items };
     return goToKeepingPlay(parsed);
   } catch {
     return null;

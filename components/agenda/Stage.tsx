@@ -302,7 +302,7 @@ export function Programme({ id, videos, agenda, active, onFailed, status }: { id
           src={url}
           preload="auto"
           // Cuts the edges off first, then the rest is fitted to the screen
-          style={agenda.videoCrop > 0 ? ({ objectViewBox: `inset(${agenda.videoCrop}% 0%)` } as CSSProperties) : undefined}
+          style={{ objectViewBox: `inset(${agenda.videoCrop.top}% 0% ${agenda.videoCrop.bottom}% 0%)` } as CSSProperties}
           playsInline
           muted={!agenda.sound}
           onLoadedMetadata={(e) => {

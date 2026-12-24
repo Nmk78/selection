@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
   type Agenda,
+  MAX_CROP,
   type Group,
   type Item,
   type Middle,
@@ -549,10 +550,23 @@ function VideosPanel({ agenda }: { agenda: Agenda }) {
           Seconds of logo before each video
           <NumberInput value={agenda.logoSeconds} max={600} onChange={(n) => updateAgenda((a) => ({ ...a, logoSeconds: n }))} />
         </label>
-        <label className="flex items-center justify-between gap-2">
-          Percent to cut off the top and bottom, each
-          <NumberInput value={agenda.videoCrop} max={30} onChange={(n) => updateAgenda((a) => ({ ...a, videoCrop: n }))} />
-        </label>
+        {(["top", "bottom"] as const).map((edge) => (
+          <label key={edge} className="grid grid-cols-[6rem_1fr_2.75rem] items-center gap-2">
+            Cut off {edge}
+            <input
+              type="range"
+              min={0}
+              max={MAX_CROP}
+              value={agenda.videoCrop[edge]}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                updateAgenda((a) => ({ ...a, videoCrop: { ...a.videoCrop, [edge]: n } }));
+              }}
+              className="h-8 w-full accent-candidate-male-600"
+            />
+            <span className="text-right text-xs tabular-nums text-gray-600">{agenda.videoCrop[edge]}%</span>
+          </label>
+        ))}
         <label className="flex items-center justify-between gap-2">
           Play the video&apos;s sound
           <Switch checked={agenda.sound} onCheckedChange={(sound) => updateAgenda((a) => ({ ...a, sound }))} />
