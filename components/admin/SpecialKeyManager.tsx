@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
+import { useAskPasscode } from "./Passcode";
 import { EmptyHint, ErrorNote, Panel, SkeletonRows, serverMessage } from "./shared";
 import { useJudgeCodes } from "./useAdminCounts";
 
@@ -60,6 +61,7 @@ export default function SpecialKeyManager({
   const { loading, codes, error: loadError } = useJudgeCodes();
   const addSpecialKey = useMutation(api.secretKeys.addSpecialKey);
   const linkFor = useJudgeLink();
+  const ask = useAskPasscode();
 
   // Empty field: the server makes a random 5-character code. A typed code
   // must be 3 to 5 characters.
@@ -157,7 +159,7 @@ export default function SpecialKeyManager({
               <Button
                 variant="outline"
                 className="h-11 sm:h-9"
-                onClick={() => setCodesVisible(!codesVisible)}
+                onClick={() => (codesVisible ? setCodesVisible(false) : ask("the judge codes", () => setCodesVisible(true)))}
                 aria-pressed={codesVisible}
               >
                 {codesVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -183,7 +185,7 @@ export default function SpecialKeyManager({
                     <Button
                       variant="ghost"
                       className="h-11 shrink-0 px-3 text-candidate-male-700 hover:bg-candidate-male-50 hover:text-candidate-male-800 sm:h-9"
-                      onClick={() => setQrFor(code)}
+                      onClick={() => (codesVisible ? setQrFor(code) : ask("this judge's QR", () => setQrFor(code)))}
                       aria-label={`Show QR for ${name}`}
                     >
                       <QrCode className="h-4 w-4" />
@@ -192,7 +194,7 @@ export default function SpecialKeyManager({
                     <Button
                       variant="ghost"
                       size="icon"
-                      onClick={() => copyCode(code)}
+                      onClick={() => (codesVisible ? void copyCode(code) : ask("this judge code", () => void copyCode(code)))}
                       className="h-11 w-11 shrink-0 text-gray-500 hover:bg-candidate-male-50 hover:text-candidate-male-700 sm:h-9 sm:w-9"
                       aria-label={`Copy ${name}`}
                     >
@@ -247,6 +249,7 @@ function JudgeCardsPrintBtn({
   linkFor: (code: string) => string;
   disabled?: boolean;
 }) {
+  const ask = useAskPasscode();
   const [open, setOpen] = useState(false);
   const printContentRef = useRef<HTMLDivElement>(null);
 
@@ -329,7 +332,7 @@ function JudgeCardsPrintBtn({
 
   return (
     <>
-      <Button variant="outline" className="h-11 sm:h-9" disabled={disabled} onClick={() => setOpen(true)}>
+      <Button variant="outline" className="h-11 sm:h-9" disabled={disabled} onClick={() => ask("the judge cards", () => setOpen(true))}>
         <Printer className="h-4 w-4" />
         Print judge cards
       </Button>

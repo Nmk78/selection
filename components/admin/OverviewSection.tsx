@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import { BarChart3, Eye, EyeOff, Plus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { useAskPasscode } from "./Passcode";
 import CurrentResults from "./CurrentResult";
 import RoundManager from "./RoundManager";
 import { EmptyHint, StatTile } from "./shared";
@@ -27,6 +28,7 @@ export default function OverviewSection({
   const announcements = useQuery(api.announcements.getAll);
   const keys = useKeyStats();
   const judges = useJudgeCodes();
+  const ask = useAskPasscode();
 
   if (room === null) {
     return (
@@ -111,7 +113,7 @@ export default function OverviewSection({
           <Button
             variant="outline"
             className="h-11 sm:h-9"
-            onClick={() => setResultsVisible(!resultsVisible)}
+            onClick={() => (resultsVisible ? setResultsVisible(false) : ask("the results", () => setResultsVisible(true)))}
             aria-pressed={resultsVisible}
           >
             {resultsVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

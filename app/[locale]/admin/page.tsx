@@ -13,6 +13,7 @@ import EmptyState from "@/components/site/EmptyState";
 import AdminNav, { type AdminTab, isAdminTab } from "@/components/admin/AdminNav";
 import AgendaControl from "@/components/agenda/AgendaControl";
 import { AgendaHost } from "@/components/agenda/useAgendaSync";
+import { PasscodeProvider } from "@/components/admin/Passcode";
 import OverviewSection from "@/components/admin/OverviewSection";
 import CandidateManager from "@/components/admin/CandidateManager";
 import CandidateDialog from "@/components/admin/CandidateDialog";
@@ -164,6 +165,7 @@ function AdminContent() {
         />
 
         <main className="min-w-0 pt-6 lg:pt-0">
+          <PasscodeProvider>
           {tab === "overview" && (
             <OverviewSection
               goTo={setTab}
@@ -247,6 +249,7 @@ function AdminContent() {
           )}
 
           {tab === "admins" && <InviteManager />}
+          </PasscodeProvider>
         </main>
       </div>
 

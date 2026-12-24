@@ -11,8 +11,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
+import { useAskPasscode } from "./Passcode";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
@@ -32,6 +32,8 @@ export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
     return [];
   }, [response]);
 
+  const ask = useAskPasscode();
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   // The last sheet made, kept until the next one replaces it
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -113,17 +115,16 @@ export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
 
   return (
     <div className="flex items-center gap-3">
-      <Dialog>
-        <DialogTrigger asChild>
-          <Button
+      <Button
             className="h-11 sm:h-9"
+            onClick={() => ask("the voter keys", () => setOpen(true))}
             disabled={!hasCodes}
             title={hasCodes ? "Print voter keys" : "No keys to print yet"}
           >
             <Printer className="h-4 w-4" />
             Print {codes.length} {codes.length === 1 ? "key" : "keys"}
           </Button>
-        </DialogTrigger>
+      <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="flex max-h-[85vh] max-w-[calc(100vw-2rem)] flex-col rounded-lg sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold text-gray-900">Secret Keys</DialogTitle>
