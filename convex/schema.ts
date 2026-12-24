@@ -43,6 +43,8 @@ export default defineSchema({
     // says nothing about the vote). Missing = worked out live from the votes,
     // as in rooms from before this field existed. Never sent to the public.
     finalistIds: v.optional(v.array(v.id("candidates"))),
+    // An admin chose to mark the finalists on the public home page. Missing = not marked.
+    finalistsShown: v.optional(v.boolean()),
     round: v.optional(v.union(
       v.literal("preview"),
       v.literal("first"),

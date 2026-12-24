@@ -3,7 +3,7 @@ import { MutationCtx, mutation, query } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { generateSlug } from "./help";
 import { getJudgeShortlist, judgingStarted, publicRoom, requireAdmin } from "./authz";
-import { ROUNDS, Round, StoredRound, isJudging, isStudentVoting, normalizeRound } from "./rounds";
+import { ROUNDS, Round, StoredRound, canMarkFinalists, finalistsAnnounced, isJudging, isStudentVoting, normalizeRound } from "./rounds";
 
 // Every round value a client may send: the 7 timeline steps, plus the names an
 // earlier dev build used ("closed", "voting", "judge") so old clients don't
@@ -342,8 +342,25 @@ export const updateRound = mutation({
     const room = await ctx.db.get(args.id);
     if (!room) throw new Error("Metadata not found");
     const patch = await roundChange(ctx, room, normalizeRound(args.round));
-    await ctx.db.patch(args.id, { ...patch, updatedAt: Date.now() });
+    // Back before the judges' round: the finalists aren't marked again until an admin says so
+    const unmark = !finalistsAnnounced(patch.round) && room.finalistsShown !== undefined ? { finalistsShown: undefined } : {};
+    await ctx.db.patch(args.id, { ...patch, ...unmark, updatedAt: Date.now() });
     return await ctx.db.get(args.id);
+  },
+});
+
+// Mark (or stop marking) the finalists on the public home page. Marking works only
+// in the judges' round; taking the marks away always does.
+export const setFinalistsShown = mutation({
+  args: { id: v.id("metadata"), shown: v.boolean() },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const room = await ctx.db.get(args.id);
+    if (!room) throw new Error("Metadata not found");
+    if (args.shown && !canMarkFinalists(room.round)) {
+      throw new Error("Finalist badges can be shown only from Second preview to Second close.");
+    }
+    await ctx.db.patch(args.id, { finalistsShown: args.shown ? true : undefined, updatedAt: Date.now() });
   },
 });
 

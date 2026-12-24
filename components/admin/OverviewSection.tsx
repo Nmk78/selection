@@ -7,6 +7,7 @@ import { normalizeRound } from "@/convex/rounds";
 import { Button } from "@/components/ui/button";
 import { useAskPasscode } from "./Passcode";
 import CurrentResults from "./CurrentResult";
+import FinalistBadges from "./FinalistBadges";
 import RoundManager from "./RoundManager";
 import { EmptyHint, StatTile } from "./shared";
 import { useJudgeCodes, useKeyStats } from "./useAdminCounts";
@@ -78,6 +79,8 @@ export default function OverviewSection({
           </p>
         </section>
       )}
+
+      {room && <FinalistBadges room={room} />}
 
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <StatTile

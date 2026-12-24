@@ -40,3 +40,17 @@ describe("judges who submitted", () => {
     expect(screen.queryByText(/judges have submitted/)).toBeNull();
   });
 });
+
+describe("finalist badges button", () => {
+  const button = () => screen.getByRole("button", { name: /Show finalist badges/ });
+  it.each(["preview", "first", "firstVotingClosed", "result"])("is off during %s", (round) => {
+    show(round);
+    expect(button()).toBeDisabled();
+  });
+  it.each(["secondPreview", "second", "secondVotingClosed"])("works during %s, after asking", (round) => {
+    show(round);
+    expect(button()).toBeEnabled();
+    fireEvent.click(button());
+    expect(screen.getByText("Show who the finalists are?")).toBeInTheDocument();
+  });
+});

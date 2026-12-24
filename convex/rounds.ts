@@ -43,3 +43,5 @@ export const finalistsDecided = (round?: StoredRound | null) => at(round) >= ROU
 export const finalistsAnnounced = (round?: StoredRound | null) => at(round) >= ROUNDS.indexOf("secondPreview");
 /** Winners are public */
 export const resultsOut = (round?: StoredRound | null) => normalizeRound(round) === "result";
+/** An admin may mark the finalists on the home page: only while the judges' round is on */
+export const canMarkFinalists = (round?: StoredRound | null) => finalistsAnnounced(round) && !resultsOut(round);

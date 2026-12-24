@@ -112,7 +112,7 @@ export default function RoundManager() {
           label: "Announce finalists",
           body: (
             <>
-              <p>Judges can open the top {m} male and {f} female. The public pages don&apos;t show who they are.</p>
+              <p>Judges can open the top {m} male and {f} female. The public can&apos;t tell who they are unless you show the finalist badges.</p>
               <p>Judges still can&apos;t rate until you open Second vote.</p>
               {noCodesWarning}
             </>
