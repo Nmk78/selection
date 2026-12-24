@@ -36,7 +36,7 @@ export function useKeyStats() {
 
 export function useJudgeCodes() {
   const res = useQuery(api.secretKeys.getAllSpecial);
-  if (res === undefined) return { loading: true as const, codes: [] as string[], error: null };
-  if (!res.success) return { loading: false as const, codes: [] as string[], error: res.message ?? "Couldn't load judge codes." };
-  return { loading: false as const, codes: res.data as string[], error: null };
+  if (res === undefined) return { loading: true as const, codes: [] as string[], submitted: 0, error: null };
+  if (!res.success) return { loading: false as const, codes: [] as string[], submitted: 0, error: res.message ?? "Couldn't load judge codes." };
+  return { loading: false as const, codes: res.data as string[], submitted: "submitted" in res ? res.submitted : 0, error: null };
 }

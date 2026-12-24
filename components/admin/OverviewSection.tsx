@@ -3,6 +3,7 @@
 import { useQuery } from "convex/react";
 import { BarChart3, Eye, EyeOff, Plus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { normalizeRound } from "@/convex/rounds";
 import { Button } from "@/components/ui/button";
 import { useAskPasscode } from "./Passcode";
 import CurrentResults from "./CurrentResult";
@@ -29,6 +30,10 @@ export default function OverviewSection({
   const keys = useKeyStats();
   const judges = useJudgeCodes();
   const ask = useAskPasscode();
+
+  // Judges can send ratings, or just could
+  const step = normalizeRound(room?.round);
+  const judging = step === "second" || step === "secondVotingClosed";
 
   if (room === null) {
     return (
@@ -63,6 +68,17 @@ export default function OverviewSection({
       </div> */}
       <RoundManager />
 
+      {judging && !judges.loading && !judges.error && (
+        <section aria-live="polite" className="rounded-lg border border-candidate-female-200 bg-candidate-female-50 px-4 py-3 sm:px-5">
+          <p className="text-base font-semibold text-gray-900">
+            {judges.submitted} {judges.submitted === 1 ? "judge has" : "judges have"} submitted
+          </p>
+          <p className="mt-0.5 text-sm leading-relaxed text-gray-700">
+            {judges.codes.length} codes were made for this event, and some may be spares. A judge counts here after pressing Submit.
+          </p>
+        </section>
+      )}
+
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <StatTile
           label="Candidates"
@@ -88,8 +104,17 @@ export default function OverviewSection({
         <StatTile
           label="Judge codes"
           loading={judges.loading}
-          value={judges.codes.length}
-          hint={!judges.loading && judges.codes.length === 0 ? "None yet. Add them →" : "Print cards in Keys"}
+          value={
+            judging ? (
+              <>
+                {judges.submitted}
+                <span className="text-base font-normal text-gray-500"> / {judges.codes.length}</span>
+              </>
+            ) : (
+              judges.codes.length
+            )
+          }
+          hint={judging ? "Codes that have submitted" : !judges.loading && judges.codes.length === 0 ? "None yet. Add them →" : "Print cards in Keys"}
           onClick={() => goTo("keys")}
         />
         <StatTile

@@ -206,6 +206,8 @@ export const getAllSpecial = query({
     return {
       success: true,
       data: specialKeys.map((k) => k.specialSecretKey),
+      // How many judges have sent their ratings (a code is used up by sending them)
+      submitted: specialKeys.filter((k) => k.used).length,
     };
   },
 });

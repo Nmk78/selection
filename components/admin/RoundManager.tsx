@@ -11,6 +11,7 @@ import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog, Dot, ROUND_LABEL, ROUND_PUBLIC, type Tone } from "./shared";
 import TieWarning from "./TieWarning";
+import { useJudgeCodes } from "./useAdminCounts";
 
 // Round 1 reads blue, Round 2 teal, so the two rounds look different at a glance.
 const GROUPS: { title: string; steps: Round[]; tone: Tone }[] = [
@@ -45,6 +46,7 @@ type Copy = { title: string; label: string; body: React.ReactNode };
 export default function RoundManager() {
   const metadata = useQuery(api.metadata.getActive);
   const judgeCodes = useQuery(api.secretKeys.getAllSpecial);
+  const judges = useJudgeCodes();
   const updateRoundMutation = useMutation(api.metadata.updateRound);
   const [target, setTarget] = useState<Round | null>(null);
   // Decided when the dialog opens: once the round switches, `current` equals
@@ -133,7 +135,12 @@ export default function RoundManager() {
           label: "Close Second vote",
           body: (
             <>
-              <p className="font-medium text-gray-900">Judges can no longer rate.</p>
+              {!judges.loading && !judges.error && (
+                <p className="font-medium text-gray-900">
+                  {judges.submitted} {judges.submitted === 1 ? "judge has" : "judges have"} submitted so far.
+                </p>
+              )}
+              <p>Anyone who hasn&apos;t pressed Submit can no longer do it.</p>
               <p>The winners stay hidden until you publish the result.</p>
             </>
           ),
