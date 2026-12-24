@@ -7,13 +7,13 @@ export type Live = Pick<Agenda, "at" | "tag" | "pos" | "slides" | "playing" | "c
 export const liveOf = ({ at, tag, pos, slides, playing, command }: Agenda): Live => ({ at, tag, pos, slides, playing, command });
 
 /** The running order as text, without the videos: those files are only on this laptop */
-export function planOf({ title, items, logoSeconds, sound, theme, picture }: Agenda): string {
+export function planOf({ title, items, logoSeconds, sound, theme, picture, videoCrop }: Agenda): string {
   const plain = items.map((i) => {
     const copy: Partial<Item> = { ...i };
     delete copy.video;
     return copy;
   });
-  return JSON.stringify({ title, items: plain, logoSeconds, sound, theme, picture });
+  return JSON.stringify({ title, items: plain, logoSeconds, sound, theme, picture, videoCrop });
 }
 
 /** The shared agenda, with this laptop's own videos put back in */

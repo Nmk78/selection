@@ -550,6 +550,10 @@ function VideosPanel({ agenda }: { agenda: Agenda }) {
           <NumberInput value={agenda.logoSeconds} max={600} onChange={(n) => updateAgenda((a) => ({ ...a, logoSeconds: n }))} />
         </label>
         <label className="flex items-center justify-between gap-2">
+          Percent to cut off the top and bottom, each
+          <NumberInput value={agenda.videoCrop} max={30} onChange={(n) => updateAgenda((a) => ({ ...a, videoCrop: n }))} />
+        </label>
+        <label className="flex items-center justify-between gap-2">
           Play the video&apos;s sound
           <Switch checked={agenda.sound} onCheckedChange={(sound) => updateAgenda((a) => ({ ...a, sound }))} />
         </label>
