@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useQuery } from "convex/react";
 import { Plus, Search, UsersRound } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useEventRoom, useRoomArg } from "@/lib/event";
 import { Doc } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,7 @@ interface CandidateManagerProps {
   onAdd: () => void;
   onEdit: (candidateId: string) => void;
   hasActiveEvent: boolean;
+  frozen?: boolean;
   onGoToEvents: () => void;
 }
 
@@ -48,9 +50,9 @@ const FILTER_ON: Record<Filter, string> = {
 };
 
 // The candidate list for the live event, grouped King & Prince / Queen & Princess.
-export default function CandidateManager({ onAdd, onEdit, hasActiveEvent, onGoToEvents }: CandidateManagerProps) {
-  const candidates = useQuery(api.candidates.getAll);
-  const room = useQuery(api.metadata.getActive);
+export default function CandidateManager({ onAdd, onEdit, hasActiveEvent, frozen, onGoToEvents }: CandidateManagerProps) {
+  const candidates = useQuery(api.candidates.getAll, useRoomArg());
+  const room = useEventRoom();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -82,7 +84,7 @@ export default function CandidateManager({ onAdd, onEdit, hasActiveEvent, onGoTo
             : `${sorted.length} in this event · ${males.length} male · ${females.length} female`
         }
       >
-        <Button onClick={onAdd} disabled={!hasActiveEvent} className="h-11 sm:h-10">
+        <Button onClick={onAdd} disabled={!hasActiveEvent || frozen} className="h-11 sm:h-10">
           <Plus className="h-4 w-4" />
           Add candidate
         </Button>

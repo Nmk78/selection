@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { QRCodeCanvas, QRCodeSVG } from "qrcode.react";
 import { Download, FileText, Loader2, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +33,8 @@ function download(href: string, name: string) {
 }
 
 export default function SiteQrCard() {
+  const faculties = useQuery(api.faculties.list) ?? [];
+  const presets: Preset[] = [...PRESETS, ...faculties.map((f) => ({ id: f.slug, label: f.short, path: `/my/f/${f.slug}` }))];
   const [origin, setOrigin] = useState("");
   const [url, setUrl] = useState("");
   const [logo, setLogo] = useState<string | null>(null);
@@ -132,7 +136,7 @@ export default function SiteQrCard() {
       <div className="mt-4 grid gap-5 sm:grid-cols-[1fr_auto] sm:items-start">
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Page to link to">
-            {PRESETS.map((p) => {
+            {presets.map((p) => {
               const href = `${origin}${p.path}`;
               const on = value === href;
               return (

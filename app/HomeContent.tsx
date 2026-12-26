@@ -6,8 +6,13 @@ import { ArrowRight, CalendarClock, Hourglass, Trophy } from "lucide-react";
 import { useQuery } from "convex/react";
 import { useLocale, useTranslations } from "next-intl";
 import { api } from "@/convex/_generated/api";
+import { EventProvider, eventBase, facultyPath, useEventPaths, useEventRoom, useRoomArg } from "@/lib/event";
+import AllFaculties from "@/components/site/AllFaculties";
+import FacultyTabs from "@/components/site/FacultyTabs";
+import PastYears from "@/components/site/PastYears";
 import { Link } from "@/i18n/routing";
 import CarouselComponent from "@/components/Carousel";
+import WinnerStrip, { hasWinners, type Winners } from "@/components/site/WinnerStrip";
 import CandidateGallery from "@/components/CandidateCardContainer";
 import type { HomeInitial } from "@/lib/convex-server";
 import { cn } from "@/lib/utils";
@@ -15,9 +20,9 @@ import { ROUNDS, Round, normalizeRound } from "@/convex/rounds";
 
 // What the public sees. Finalists and winners are announced together, so from
 // First close until Result everything stays the same: only judges see finalists.
-type HeroState = "none" | "preview" | "first" | "counting" | "result";
+export type HeroState = "none" | "preview" | "first" | "counting" | "result";
 
-const PUBLIC: Record<Round, HeroState> = {
+export const PUBLIC: Record<Round, HeroState> = {
   preview: "preview",
   first: "first",
   firstVotingClosed: "counting",
@@ -28,9 +33,9 @@ const PUBLIC: Record<Round, HeroState> = {
 };
 
 // Keys are under `home.hero`, except the few reused from the old banner
-const STATES: Record<
+export const STATES: Record<
   HeroState,
-  { live?: boolean; icon?: typeof Trophy; label: string; title: string; desc: string; action?: { label: string; href: string }; at: number }
+  { live?: boolean; icon?: typeof Trophy; label: string; title: string; desc?: string; action?: { label: string; href: string }; at: number }
 > = {
   none: { icon: CalendarClock, label: "hero.none.label", title: "title", desc: "hero.none.desc", at: -1 },
   preview: { icon: CalendarClock, label: "hero.preview.label", title: "hero.preview.title", desc: "hero.preview.desc", at: 0 },
@@ -47,13 +52,12 @@ const STATES: Record<
     icon: Trophy,
     label: "hero.result.label",
     title: "hero.result.title",
-    desc: "discoverChampions",
     action: { label: "ctaResults", href: "/results" },
     at: 2,
   },
 };
 
-function LiveDot() {
+export function LiveDot() {
   return (
     <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75 motion-reduce:hidden" />
@@ -93,10 +97,21 @@ function Milestones({ at }: { at: number }) {
 // The colour band under the photo strip, as in production: blue-to-teal, a shade
 // deeper so white text passes AA. Kept quiet: a small status line, one headline,
 // one line of text, and one action when there is something to do.
-function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchive?: string }) {
+function Hero({
+  state,
+  lastArchive,
+  event,
+  winners,
+}: {
+  state: HeroState | undefined;
+  lastArchive?: string;
+  event?: string;
+  winners?: Winners;
+}) {
   const t = useTranslations("home");
   const locale = useLocale();
   const my = locale === "my";
+  const paths = useEventPaths();
 
   const band = "relative bg-gradient-to-r from-candidate-male-700 via-candidate-female-700 to-candidate-male-700 text-white";
 
@@ -104,6 +119,7 @@ function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchiv
 
   const s = STATES[state];
   const Icon = s.icon;
+  const strip = state === "result" && hasWinners(winners) ? winners : undefined;
   const action = state === "none" ? (lastArchive ? { label: "hero.none.action", href: lastArchive } : undefined) : s.action;
 
   return (
@@ -126,10 +142,19 @@ function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchiv
                 my ? "text-[22px] leading-[1.6] md:text-[28px]" : "text-[26px] leading-tight tracking-tight md:text-[32px]"
               )}
             >
-              {t(s.title)}
+              {state === "result" ? (
+                <>
+                  {t("hero.result.title")}
+                  <span className="block">{event ?? t("title")}</span>
+                </>
+              ) : (
+                t(s.title)
+              )}
             </h1>
           )}
-          <p className={cn("mt-2 max-w-lg text-pretty text-[15px] text-white/90 md:text-base", my ? "leading-7" : "leading-relaxed")}>{t(s.desc)}</p>
+          {s.desc && (
+            <p className={cn("mt-2 max-w-lg text-pretty text-[15px] text-white/90 md:text-base", my ? "leading-7" : "leading-relaxed")}>{t(s.desc)}</p>
+          )}
         </div>
 
         {(state !== "none" || action) && (
@@ -139,9 +164,11 @@ function Hero({ state, lastArchive }: { state: HeroState | undefined; lastArchiv
                 <Milestones at={s.at} />
               </div>
             )}
-            {action && (
+            {/* Results out: the winners themselves are the way in. The button stays only if a place is empty */}
+            {strip && <WinnerStrip winners={strip} />}
+            {action && !strip && (
               <Link
-                href={action.href}
+                href={action.href === "/results" ? paths.results : action.href}
                 prefetch
                 className="group inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white px-6 py-2.5 text-[15px] font-semibold text-candidate-male-700 shadow-sm transition-colors duration-200 hover:bg-candidate-male-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-candidate-male-700 motion-reduce:transition-none md:w-auto md:min-w-[220px]"
               >
@@ -166,14 +193,15 @@ function AddressReader({ onRead }: { onRead: (filter: string, round: string | nu
   return null;
 }
 
-function HomeInner({ initial }: { initial?: HomeInitial }) {
+function HomeInner({ initial, facultyId }: { initial?: HomeInitial; facultyId?: string }) {
   const [address, setAddress] = useState<{ filter: string; round: string | null }>({ filter: "all", round: null });
   const onRead = useCallback((filter: string, round: string | null) => setAddress({ filter, round }), []);
   const filter = address.filter;
   // The live answer once it arrives; until then what came with the page
-  const roomLive = useQuery(api.metadata.getActive);
+  const roomLive = useEventRoom();
   const roomRaw = roomLive === undefined ? initial?.room : roomLive;
-  const archives = useQuery(api.archive.getArchiveMetadatas)?.data;
+
+  const archives = useQuery(api.archive.getArchiveMetadatas)?.data?.filter((a) => !facultyId || a.facultyId === facultyId);
 
   // Dev only: ?_round=<round>, or ?_round=none for no event, previews each state of the hero
   const forced = process.env.NODE_ENV !== "production" ? address.round : null;
@@ -185,6 +213,9 @@ function HomeInner({ initial }: { initial?: HomeInitial }) {
         : roomRaw;
 
   const state: HeroState | undefined = room === undefined ? undefined : room === null ? "none" : PUBLIC[normalizeRound(room.round)];
+  // Asked for only once the results are out, so an admin's home page never shows winners early
+  const arg = useRoomArg();
+  const topLive = useQuery(api.candidates.getTopCandidates, state === "result" ? arg : "skip");
   const last = archives?.length ? [...archives].sort((a, b) => b._creationTime - a._creationTime)[0] : undefined;
 
   return (
@@ -195,13 +226,36 @@ function HomeInner({ initial }: { initial?: HomeInitial }) {
       {/* One frame, as in production: the photo strip with the band joined under it */}
       <div className="overflow-hidden shadow-sm md:mt-3 md:rounded-2xl">
         {room !== null && <CarouselComponent initial={initial?.images} seed={initial?.seed} />}
-        <Hero state={state} lastArchive={last ? `/archive/${last.slug || last._id}` : undefined} />
+        <Hero
+          state={state}
+          lastArchive={last ? `/archive/${last.slug || last._id}` : undefined}
+          event={room?.title}
+          winners={topLive ?? initial?.top}
+        />
       </div>
-      <CandidateGallery filter={filter} initial={initial} />
+      {room !== null && <CandidateGallery filter={filter} initial={initial} />}
+      <PastYears facultyId={facultyId} />
     </div>
   );
 }
 
+/** The home page. One live event: that event. Several: a section for each faculty. */
 export default function HomeContent({ initial }: { initial?: HomeInitial }) {
+  const live = useQuery(api.metadata.getLive) ?? initial?.live;
+  if (live && live.length > 1) return <AllFaculties initial={initial} />;
   return <HomeInner initial={initial} />;
+}
+
+/** One faculty's own home page (/f/fce), for its QR poster and the buttons on the home page */
+export function FacultyHome({ faculty, initial }: { faculty: { _id: string; slug: string }; initial?: HomeInitial }) {
+  const live = useQuery(api.metadata.getLive) ?? initial?.live;
+  const mine = live?.find((r) => r.faculty?._id === faculty._id);
+  // Not known yet (page built without data): nothing is asked, so another faculty's event never shows here
+  const room = live === undefined ? null : (mine?._id ?? null);
+  return (
+    <EventProvider room={room} base={live && eventBase(mine, live) ? facultyPath(faculty.slug) : ""}>
+      <FacultyTabs live={live} current={faculty._id} />
+      <HomeInner key={room} initial={initial} facultyId={faculty._id} />
+    </EventProvider>
+  );
 }

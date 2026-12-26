@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useQuery } from "convex/react";
 import Autoplay from "embla-carousel-autoplay";
 import { api } from "@/convex/_generated/api";
+import { useRoomArg } from "@/lib/event";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "./ui/carousel";
 
 // Repeatable random numbers (mulberry32), so the server and the browser shuffle alike
@@ -21,7 +22,7 @@ function randomFrom(seed: number) {
 // The photo strip at the top of the home page: every candidate photo, in a
 // shuffled order that stays put while you're on the page.
 export default function CarouselComponent({ initial, seed = 1 }: { initial?: string[]; seed?: number }) {
-  const images = useQuery(api.candidates.getAllImages) ?? initial;
+  const images = useQuery(api.candidates.getAllImages, useRoomArg()) ?? initial;
   // One order for the whole visit, also when the live list replaces the first one
   const [order] = useState(seed);
   // The strip is decoration, so a photo that fails to load is dropped, not shown as a placeholder

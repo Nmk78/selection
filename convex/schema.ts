@@ -25,13 +25,57 @@ export default defineSchema({
     phone: v.optional(v.string()),
     phoneVerificationTime: v.optional(v.number()),
     isAnonymous: v.optional(v.boolean()),
-    role: v.optional(v.union(v.literal("admin"), v.literal("user"))),
+    // "owner" sees and controls everything. "admin" only the events of `facultyIds`
+    // (none listed = no access). Nothing in the dashboard can make an owner: see setup.ts.
+    role: v.optional(v.union(v.literal("owner"), v.literal("admin"), v.literal("user"))),
+    facultyIds: v.optional(v.array(v.id("faculties"))),
   }).index("email", ["email"]),
+
+  // The faculties that run events. `slug` is the address (/f/fcs); earlier ones
+  // stay in `oldSlugs`, so printed posters keep working.
+  faculties: defineTable({
+    name: v.string(),
+    nameMy: v.optional(v.string()),
+    short: v.string(),
+    slug: v.string(),
+    oldSlugs: v.optional(v.array(v.string())),
+    order: v.number(),
+    createdAt: v.number(),
+  }).index("by_slug", ["slug"]),
+
+  // Who did what in the dashboard. Only added to, never changed; read by the owner.
+  activityLog: defineTable({
+    at: v.number(),
+    userId: v.optional(v.id("users")),
+    who: v.string(),
+    action: v.string(),
+    roomId: v.optional(v.id("metadata")),
+    detail: v.optional(v.string()),
+  })
+    .index("by_at", ["at"])
+    .index("by_roomId", ["roomId", "at"]),
 
   metadata: defineTable({
     title: v.string(),
     slug: v.optional(v.string()),
+    // Missing only until setup.ts has run: then only the owner can manage the event
+    facultyId: v.optional(v.id("faculties")),
+    // One event per faculty is live at a time
     active: v.boolean(),
+    // Set = nothing about the event can change until the owner unfreezes it
+    frozen: v.optional(v.object({ at: v.number(), auto: v.boolean() })),
+    // The scores as they were when it froze; the results pages show these
+    finalScores: v.optional(
+      v.array(
+        v.object({
+          candidateId: v.id("candidates"),
+          totalVotes: v.number(),
+          totalRating: v.number(),
+          combinedScore: v.number(),
+          isFinalist: v.boolean(),
+        })
+      )
+    ),
     description: v.string(),
     maleForSecondRound: v.number(),
     femaleForSecondRound: v.number(),
@@ -128,6 +172,7 @@ export default defineSchema({
   invites: defineTable({
     email: v.string(),
     role: v.union(v.literal("admin"), v.literal("user")),
+    facultyIds: v.optional(v.array(v.id("faculties"))),
     invitedBy: v.optional(v.id("users")),
     used: v.boolean(),
     usedAt: v.optional(v.number()),
@@ -224,9 +269,9 @@ export default defineSchema({
     .index("by_room", ["roomId"])
     .index("by_preset", ["presetId"]),
 
-  // The agenda board (convex/agenda.ts): one row in each table
-  agendaPlan: defineTable({ json: v.string() }),
-  agendaLive: defineTable(agendaLiveFields),
+  // The agenda board (convex/agenda.ts): one row per event in each table
+  agendaPlan: defineTable({ roomId: v.optional(v.id("metadata")), json: v.string() }).index("by_roomId", ["roomId"]),
+  agendaLive: defineTable({ roomId: v.optional(v.id("metadata")), ...agendaLiveFields }).index("by_roomId", ["roomId"]),
 
   // Global limits on wrong voter keys / judge codes (convex/rateLimit.ts).
   // One row per limit and shard; `count` misses since `windowStart`.

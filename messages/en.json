@@ -34,7 +34,6 @@
     "votingOpenNow": "Voting Open Now!",
     "castYourVotes": "Cast your votes for the selection",
     "resultsAvailableNow": "Results Available Now!",
-    "discoverChampions": "Discover the champions of PU Selection",
     "viewWinners": "View Winners",
     "statusVoting": "Voting is open",
     "statusJudge": "Judges are rating the finalists",
@@ -54,6 +53,12 @@
     "finalistsOutDesc": "Look for the 👑 on the cards below.",
     "filterMale": "Male",
     "filterFemale": "Female",
+    "faculties": {
+      "choose": "Choose a faculty",
+      "noResults": "No results yet",
+      "noResultsDesc": "The winners are announced here when the results are out.",
+      "pastYears": "Past years"
+    },
     "hero": {
       "progress": "Event progress",
       "stepCandidates": "Candidates",
@@ -86,7 +91,7 @@
       },
       "result": {
         "label": "Results out",
-        "title": "The winners are here"
+        "title": "Discover the winners of the"
       }
     }
   },
@@ -116,6 +121,8 @@
     "usingTabKey": "Using the key you checked",
     "useDifferentKey": "Use a different key",
     "changeSavedKey": "Change your saved key on the Check page.",
+    "otherEventTitle": "This key is for another faculty",
+    "otherEventDesc": "You can only vote for candidates of the faculty that gave you the key. Your key hasn't been used.",
     "busyTitle": "Too many tries right now",
     "busyDesc": "Try again in a minute. Your vote wasn't recorded.",
     "openPhoto": "View photo full screen",
@@ -250,7 +257,7 @@
   },
   "results": {
     "title": "Selection Winners",
-    "subtitle": "The grand reveal of our champions",
+    "subtitle": "The grand reveal of our winners",
     "loading": "Hang tight! The announcement is on its way...",
     "notAvailable": "Results Not Available",
     "inProgress": "Selection in Progress",

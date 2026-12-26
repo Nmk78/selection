@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { Loader2, Search } from "lucide-react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+import { useRoomId } from "@/lib/event";
+import SecretKeyPrintBtn from "./SecretKeyPrintBtn";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +15,10 @@ import { useKeyStats } from "./useAdminCounts";
 
 // Voter keys for the live event: how many exist and are used, make more, and
 // look one up when a student says their key doesn't work.
-export default function SecretKeyManager({ printButton }: { printButton?: React.ReactNode }) {
+export default function SecretKeyManager({ isOwner, frozen }: { isOwner: boolean; frozen: boolean }) {
+  const room = useRoomId();
+  // The keys just made. Other admins than the owner can't get them again after leaving.
+  const [batch, setBatch] = useState<string[] | null>(null);
   const [keyAmount, setKeyAmount] = useState<string>("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +37,8 @@ export default function SecretKeyManager({ printButton }: { printButton?: React.
 
     setIsGenerating(true);
     try {
-      const response = await generateKeys({ amount });
+      const response = await generateKeys({ room, amount });
+      setBatch((old) => [...(old ?? []), ...response.keys]);
       toast({ title: "Keys generated", description: response.message });
       setKeyAmount("");
     } catch (err) {
@@ -44,8 +50,12 @@ export default function SecretKeyManager({ printButton }: { printButton?: React.
   };
 
   const needle = lookup.trim().toLowerCase();
-  const found =
-    !stats.loading && !stats.error && needle.length >= 3
+  // The owner can search; for others the server looks up one whole key
+  const exact = useQuery(api.secretKeys.lookup, !isOwner && needle.length >= 3 ? { room, key: needle } : "skip");
+  const ready = isOwner ? needle.length >= 3 : exact !== undefined;
+  const found = !isOwner
+    ? (exact ?? [])
+    : !stats.loading && !stats.error && needle.length >= 3
       ? stats.keys.filter((k) => k.secretKey.includes(needle)).slice(0, 8)
       : [];
 
@@ -53,7 +63,7 @@ export default function SecretKeyManager({ printButton }: { printButton?: React.
     <Panel
       title="Voter keys"
       description="Each printed slip gives one King & Prince vote and one Queen & Princess vote."
-      action={printButton}
+      action={isOwner ? <SecretKeyPrintBtn /> : undefined}
     >
       <div className="space-y-6">
         {stats.error ? (
@@ -93,12 +103,12 @@ export default function SecretKeyManager({ printButton }: { printButton?: React.
               onChange={(e) => setKeyAmount(e.target.value)}
               placeholder="How many? (1–1000)"
               className="h-11 border-gray-200 sm:h-10 sm:max-w-[220px]"
-              disabled={isGenerating}
+              disabled={isGenerating || frozen}
             />
             <Button
               type="submit"
               variant="outline"
-              disabled={isGenerating || !keyAmount || parseInt(keyAmount) <= 0}
+              disabled={isGenerating || frozen || !keyAmount || parseInt(keyAmount) <= 0}
               className="h-11 sm:h-10"
             >
               {isGenerating ? (
@@ -111,8 +121,19 @@ export default function SecretKeyManager({ printButton }: { printButton?: React.
               )}
             </Button>
           </div>
-          <p className="text-xs text-gray-500">New keys are added to the existing ones. Print again afterwards.</p>
+          <p className="text-xs text-gray-500">
+            {isOwner ? "New keys are added to the existing ones." : "Print new keys straight after making them: for safety they are shown only once."}
+          </p>
           {error && <ErrorNote>{error}</ErrorNote>}
+          {batch && (
+            <div role="status" className="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center">
+              <p className="flex-1 text-sm text-amber-950">
+                <span className="font-semibold">{batch.length} new keys are ready.</span>{" "}
+                {isOwner ? "Print just these, or all of them above." : "Print or save them now. They can't be shown again after you leave the Keys tab; only the owner can print them later."}
+              </p>
+              <SecretKeyPrintBtn batch={batch} />
+            </div>
+          )}
         </form>
 
         <div className="space-y-2 border-t border-gray-200 pt-5">
@@ -125,14 +146,14 @@ export default function SecretKeyManager({ printButton }: { printButton?: React.
               id="keyLookup"
               value={lookup}
               onChange={(e) => setLookup(e.target.value)}
-              placeholder="Type at least 3 characters"
+              placeholder={isOwner ? "Type at least 3 characters" : "Type the whole key"}
               className="h-11 border-gray-200 pl-9 font-code tracking-wider sm:h-10"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
             />
           </div>
-          {needle.length >= 3 && !stats.loading && !stats.error && (
+          {ready && needle.length >= 3 && !stats.loading && !stats.error && (
             found.length === 0 ? (
               <p className="text-sm text-gray-500">No key in this event matches &ldquo;{lookup.trim()}&rdquo;.</p>
             ) : (

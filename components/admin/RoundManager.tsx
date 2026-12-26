@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { ArrowRight, Check, Flag, Undo2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useEventRoom, useRoomArg } from "@/lib/event";
 import { ROUNDS, Round, isJudging, isStudentVoting, normalizeRound, resultsOut } from "@/convex/rounds";
 import { scoringRuleOf } from "@/convex/scoreCalculation";
 import { Button } from "@/components/ui/button";
@@ -44,8 +45,8 @@ type Copy = { title: string; label: string; body: React.ReactNode };
 // along a 7-step timeline one step at a time; every move asks first and says
 // what students, judges and the public will see.
 export default function RoundManager() {
-  const metadata = useQuery(api.metadata.getActive);
-  const judgeCodes = useQuery(api.secretKeys.getAllSpecial);
+  const metadata = useEventRoom();
+  const judgeCodes = useQuery(api.secretKeys.getAllSpecial, useRoomArg());
   const judges = useJudgeCodes();
   const updateRoundMutation = useMutation(api.metadata.updateRound);
   const [target, setTarget] = useState<Round | null>(null);
@@ -150,11 +151,16 @@ export default function RoundManager() {
           title: "Publish the result?",
           label: "Publish result",
           body: (
+            <>
             <p>
               The winners, decided by{" "}
               {judgeOnly ? "judge ratings only" : "student votes (60%) and judge ratings (40%) together"}, appear on the site
               for everyone.
             </p>
+            <p className="font-medium text-gray-900">
+              The event then freezes: nothing in it can change, and you can&apos;t go back. Only the owner can unfreeze it.
+            </p>
+            </>
           ),
         };
       case "preview":
@@ -314,7 +320,11 @@ export default function RoundManager() {
         </div>
 
         <div className="flex flex-col gap-2 border-t border-gray-200 pt-4 sm:flex-row sm:items-center">
-          {next ? (
+          {metadata.frozen ? (
+            <span className="text-sm text-gray-600">
+              {resultsOut(current) ? "The result is published and the event is frozen." : "The event is frozen, so the step can't change."}
+            </span>
+          ) : next ? (
             <Button className="h-11 sm:h-10" onClick={() => open(next)}>
               Next step: {ROUND_LABEL[next]}
               <ArrowRight className="h-4 w-4" />
@@ -322,10 +332,10 @@ export default function RoundManager() {
           ) : (
             <span className="text-sm text-gray-500">The result is published. This event is finished.</span>
           )}
-          {next === "second" && codeCount === 0 && (
+          {!metadata.frozen && next === "second" && codeCount === 0 && (
             <span className="text-sm font-medium text-red-700">No judge codes yet. Add them under Keys.</span>
           )}
-          {prev && (
+          {!metadata.frozen && prev && (
             <Button
               variant="ghost"
               className="h-11 text-red-700 hover:bg-red-50 hover:text-red-800 sm:ml-auto sm:h-10"

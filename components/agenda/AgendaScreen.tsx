@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Play } from "lucide-react";
 import {
@@ -11,6 +12,9 @@ import {
   indexOfNow,
   useReportScreen,
 } from "@/lib/agenda";
+import type { Id } from "@/convex/_generated/dataModel";
+import { enterAgenda } from "@/lib/agendaServer";
+import { EventProvider } from "@/lib/event";
 import { cn } from "@/lib/utils";
 import ScreenSetup from "./ScreenSetup";
 import StatusLine from "./StatusLine";
@@ -22,10 +26,15 @@ import { countPhotos, isLarge, peopleOf, useAgendaCandidates, usePhotos } from "
 
 // What the projector shows, and any other device with this page open. Sizes are in
 // --u, one hundredth of the width (about double that on an upright phone).
+// ?event= says whose show it is; without it, the only (or first) live event's.
 export default function AgendaScreen() {
+  const room = (useSearchParams().get("event") ?? undefined) as Id<"metadata"> | undefined;
+  enterAgenda(room);
   return (
     <LogoOnError title="">
-      <Screen />
+      <EventProvider room={room}>
+        <Screen key={room} />
+      </EventProvider>
     </LogoOnError>
   );
 }

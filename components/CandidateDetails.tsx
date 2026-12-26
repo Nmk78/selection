@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useTranslations } from "next-intl";
 import { GraduationCap, Loader2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useEventRoom } from "@/lib/event";
 import { track } from "@/lib/analytics";
 import { Id } from "@/convex/_generated/dataModel";
 import { toast } from "@/hooks/use-toast";
@@ -79,6 +80,10 @@ function VoteDialog({ id, name, gender }: { id: string; name: string; gender: Ge
       // Too many wrong keys site-wide this minute: nothing was checked, the key may be fine
       if ("status" in res && res.status === "busy") {
         toast({ title: t("busyTitle"), description: t("busyDesc"), variant: "destructive" });
+        return;
+      }
+      if ("status" in res && res.status === "otherEvent") {
+        toast({ title: t("otherEventTitle"), description: t("otherEventDesc"), variant: "destructive" });
         return;
       }
       if (res.success) {
@@ -172,7 +177,7 @@ export default function CandidateDetails(props: CandidateProps) {
   const { id, name, major, age, gender, height, weight, intro, hobbies, carouselImages, profileImage, award, archived } = props;
   const t = useTranslations("candidate");
   const tc = useTranslations("common");
-  const activeRound = useQuery(api.metadata.getActive)?.round;
+  const activeRound = useEventRoom()?.round;
   // Archived candidates can't be voted for, so treat the round as closed
   const round = archived ? undefined : activeRound;
   // Undefined while loading and for archived candidates: then no vote area at all

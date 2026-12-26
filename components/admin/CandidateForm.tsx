@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { Loader2, Plus, Trash2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useEventRoom, useRoomId } from "@/lib/event";
 import { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -79,7 +80,8 @@ export default function CandidateForm({ closeModal, candidateId, onDirtyChange }
     api.candidates.getById,
     candidateId ? { id: candidateId as Id<"candidates"> } : "skip"
   );
-  const activeRoom = useQuery(api.metadata.getActive);
+  const activeRoom = useEventRoom();
+  const roomId = useRoomId();
   const createCandidateMutation = useMutation(api.candidates.create);
   const updateCandidateMutation = useMutation(api.candidates.update);
   const deleteCandidateMutation = useMutation(api.candidates.remove);
@@ -215,7 +217,7 @@ export default function CandidateForm({ closeModal, candidateId, onDirtyChange }
     setLoading(true);
     try {
       if (!candidateId) {
-        await createCandidateMutation({ ...payload, number: number ?? undefined });
+        await createCandidateMutation({ room: roomId, ...payload, number: number ?? undefined });
       } else {
         await updateCandidateMutation({ id: candidateId as Id<"candidates">, ...payload, number });
       }

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ExternalLink, Loader2, Printer } from "lucide-react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
+import { useRoomArg } from "@/lib/event";
 import {
   Dialog,
   DialogContent,
@@ -17,20 +17,19 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
 
-interface SecretKeyPrintBtnProps {
-  userId: Id<"users"> | undefined | null;
-}
-
-export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
-  const response = useQuery(api.secretKeys.getAll);
+/** Prints `batch`, or without one every key of the event (the server allows only the owner) */
+export default function SecretKeyPrintBtn({ batch }: { batch?: string[] }) {
+  const arg = useRoomArg();
+  const response = useQuery(api.secretKeys.getAll, batch ? "skip" : arg);
 
   // Derive codes from response
   const codes = useMemo(() => {
+    if (batch) return batch;
     if (response?.success && response.data) {
       return response.data;
     }
     return [];
-  }, [response]);
+  }, [response, batch]);
 
   const ask = useAskPasscode();
   const [open, setOpen] = useState(false);
@@ -89,12 +88,8 @@ export default function SecretKeyPrintBtn({ userId }: SecretKeyPrintBtnProps) {
     }
   };
 
-  if (!userId) {
-    return null;
-  }
-
   // Show loading state while fetching data
-  if (response === undefined) {
+  if (!batch && response === undefined) {
     return (
       <div className="flex items-center gap-2">
         <Skeleton className="h-10 w-28 rounded-md bg-gray-100" />

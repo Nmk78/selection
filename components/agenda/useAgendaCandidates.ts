@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getImageProps } from "next/image";
 import { useServerPeople } from "@/lib/agendaServer";
-import type { Item } from "@/lib/agenda";
+import { type Item, scoped } from "@/lib/agenda";
 
 export type AgendaCandidate = {
   _id: string;
@@ -29,7 +29,7 @@ export function useAgendaCandidates(): Kept | undefined {
   const [kept, setKept] = useState<Kept>();
   useEffect(() => {
     try {
-      const k = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      const k = JSON.parse(localStorage.getItem(scoped(KEY)) ?? "null");
       if (Array.isArray(k?.list) && Array.isArray(k?.finalists)) setKept(k);
     } catch {}
   }, []);
@@ -48,7 +48,7 @@ export function useAgendaCandidates(): Kept | undefined {
   }, [server]);
   useEffect(() => {
     try {
-      if (fresh?.list.length) localStorage.setItem(KEY, JSON.stringify(fresh));
+      if (fresh?.list.length) localStorage.setItem(scoped(KEY), JSON.stringify(fresh));
     } catch {}
   }, [fresh]);
   return fresh ?? kept;

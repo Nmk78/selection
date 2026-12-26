@@ -107,7 +107,12 @@ export default function MetadataForm({
   const [candidatesForLeaderboard, setCandidatesForLeaderboard] = useState(5);
 
   const [error, setError] = useState<string | null>(null);
-  const activeRoom = useQuery(api.metadata.getActive);
+  const faculties = useQuery(api.faculties.mine);
+  const mine = useQuery(api.metadata.getMine);
+  const [picked, setPicked] = useState<Id<"faculties"> | "">("");
+  const facultyId = picked || (faculties?.length === 1 ? faculties[0]._id : "");
+  // The one this new event would replace
+  const activeRoom = facultyId ? mine?.find((r) => r.active && r.facultyId === facultyId) : undefined;
   const createMetadata = useMutation(api.metadata.create);
   const editMetadata = useMutation(api.metadata.edit);
 
@@ -145,7 +150,12 @@ export default function MetadataForm({
         });
       } else {
         // Creating new metadata
+        if (!facultyId) {
+          setError("Choose the faculty this event is for.");
+          return;
+        }
         await createMetadata({
+          facultyId,
           title,
           description,
           maleForSecondRound,
@@ -187,6 +197,28 @@ export default function MetadataForm({
 
   return (
     <form onSubmit={handleSubmit} className="mx-auto max-w-2xl space-y-6">
+      {!initialData && faculties && faculties.length > 1 && (
+        <div className="space-y-2">
+          <Label htmlFor="faculty" className="text-sm font-normal text-gray-500">
+            Faculty <span className="text-gray-400">*</span>
+          </Label>
+          <select
+            id="faculty"
+            value={facultyId}
+            onChange={(e) => setPicked(e.target.value as Id<"faculties">)}
+            required
+            disabled={isPending}
+            className="h-11 w-full rounded-md border border-gray-200 bg-white px-3 text-sm sm:h-10"
+          >
+            <option value="">Choose a faculty</option>
+            {faculties.map((f) => (
+              <option key={f._id} value={f._id}>
+                {f.short} · {f.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {!initialData && activeRoom && (
         <p className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
           The new event goes live straight away. &ldquo;{activeRoom.title}&rdquo; moves to the archive

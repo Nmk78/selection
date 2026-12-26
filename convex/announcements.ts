@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
-import { v } from "convex/values";
-import { auth } from "./auth";
+import { ConvexError, v } from "convex/values";
+import { getActor, requireOwner } from "./authz";
+import { log } from "./activity";
 import { Id } from "./_generated/dataModel";
 import { MutationCtx } from "./_generated/server";
 
@@ -29,19 +30,11 @@ async function cleanupHistory(
   }
 }
 
-// Get all announcements (admin only)
+// Get all announcements (owner only)
 export const getAll = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      return [];
-    }
-
-    const user = await ctx.db.get(userId);
-    if (user?.role !== "admin") {
-      return [];
-    }
+    if (!(await getActor(ctx))?.isOwner) return [];
 
     return await ctx.db
       .query("announcements")
@@ -62,7 +55,7 @@ export const getActive = query({
   },
 });
 
-// Create announcement (admin only)
+// Create announcement (owner only)
 export const create = mutation({
   args: {
     message: v.string(),
@@ -75,15 +68,8 @@ export const create = mutation({
     active: v.boolean(),
   },
   handler: async (ctx, { message, type, active }) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      throw new Error("Not authenticated");
-    }
-
-    const user = await ctx.db.get(userId);
-    if (user?.role !== "admin") {
-      throw new Error("Only admins can create announcements");
-    }
+    const actor = await requireOwner(ctx);
+    const userId = actor.userId;
 
     const now = Date.now();
     const announcementId = await ctx.db.insert("announcements", {
@@ -105,11 +91,12 @@ export const create = mutation({
       await cleanupHistory(ctx, announcementId);
     }
 
+    await log(ctx, actor, "Added an announcement", { detail: message.slice(0, 200) });
     return announcementId;
   },
 });
 
-// Update announcement (admin only)
+// Update announcement (owner only)
 export const update = mutation({
   args: {
     id: v.id("announcements"),
@@ -125,19 +112,12 @@ export const update = mutation({
     active: v.optional(v.boolean()),
   },
   handler: async (ctx, { id, message, type, active }) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      throw new Error("Not authenticated");
-    }
-
-    const user = await ctx.db.get(userId);
-    if (user?.role !== "admin") {
-      throw new Error("Only admins can update announcements");
-    }
+    const actor = await requireOwner(ctx);
+    const userId = actor.userId;
 
     const announcement = await ctx.db.get(id);
     if (!announcement) {
-      throw new Error("Announcement not found");
+      throw new ConvexError("Announcement not found");
     }
 
     // Log history if active status is changing
@@ -158,25 +138,18 @@ export const update = mutation({
       updatedAt: Date.now(),
     });
 
+    await log(ctx, actor, "Changed an announcement", { detail: (message ?? announcement.message).slice(0, 200) });
     return { success: true };
   },
 });
 
-// Get history for an announcement (admin only)
+// Get history for an announcement (owner only)
 export const getHistory = query({
   args: {
     announcementId: v.id("announcements"),
   },
   handler: async (ctx, { announcementId }) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      return [];
-    }
-
-    const user = await ctx.db.get(userId);
-    if (user?.role !== "admin") {
-      return [];
-    }
+    if (!(await getActor(ctx))?.isOwner) return [];
 
     const history = await ctx.db
       .query("announcementHistory")
@@ -201,25 +174,17 @@ export const getHistory = query({
   },
 });
 
-// Delete announcement (admin only)
+// Delete announcement (owner only)
 export const remove = mutation({
   args: {
     id: v.id("announcements"),
   },
   handler: async (ctx, { id }) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      throw new Error("Not authenticated");
-    }
-
-    const user = await ctx.db.get(userId);
-    if (user?.role !== "admin") {
-      throw new Error("Only admins can delete announcements");
-    }
+    const actor = await requireOwner(ctx);
 
     const announcement = await ctx.db.get(id);
     if (!announcement) {
-      throw new Error("Announcement not found");
+      throw new ConvexError("Announcement not found");
     }
 
     // Delete all history records for this announcement
@@ -233,7 +198,7 @@ export const remove = mutation({
     );
 
     await ctx.db.delete(id);
+    await log(ctx, actor, "Deleted an announcement", { detail: announcement.message.slice(0, 200) });
     return { success: true };
   },
 });
-

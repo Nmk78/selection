@@ -1,5 +1,8 @@
-import { query, mutation, internalMutation } from "./_generated/server";
-import { v } from "convex/values";
+import { MutationCtx, query, mutation, internalMutation } from "./_generated/server";
+import { Id } from "./_generated/dataModel";
+import { log } from "./activity";
+import { getActor, requireOwner } from "./authz";
+import { ConvexError, v } from "convex/values";
 import { auth } from "./auth";
 
 // Get the current authenticated user
@@ -14,127 +17,129 @@ export const current = query({
   },
 });
 
-// Check if current user is admin
+/** May open the dashboard: the owner, or an admin with a faculty */
 export const isAdmin = query({
   args: {},
+  handler: async (ctx) => (await getActor(ctx)) !== null,
+});
+
+/** What the dashboard should offer this person. The server checks every action again. */
+export const access = query({
+  args: {},
   handler: async (ctx) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      return false;
-    }
-    const user = await ctx.db.get(userId);
-    return user?.role === "admin";
+    const actor = await getActor(ctx);
+    return actor ? { isOwner: actor.isOwner, facultyIds: actor.facultyIds } : null;
   },
 });
 
-// Get user by ID (admin only: user records include email addresses)
-export const getById = query({
-  args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => {
-    const callerId = await auth.getUserId(ctx);
-    const caller = callerId ? await ctx.db.get(callerId) : null;
-    if (caller?.role !== "admin") {
-      return null;
-    }
-    return await ctx.db.get(userId);
+// ========== ADMINS AND INVITES (owner only) ==========
+
+async function checkFaculties(ctx: MutationCtx, ids: Id<"faculties">[]) {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) throw new ConvexError("Choose at least one faculty.");
+  const names: string[] = [];
+  for (const id of unique) {
+    const f = await ctx.db.get(id);
+    if (!f) throw new ConvexError("Faculty not found.");
+    names.push(f.short);
+  }
+  return { ids: unique, names: names.join(", ") };
+}
+
+/** Everyone who can open the dashboard */
+export const getAdmins = query({
+  args: {},
+  handler: async (ctx) => {
+    if (!(await getActor(ctx))?.isOwner) return [];
+    return (await ctx.db.query("users").collect())
+      .filter((u) => u.role === "owner" || u.role === "admin")
+      .map((u) => ({
+        _id: u._id,
+        name: u.name,
+        email: u.email,
+        isOwner: u.role === "owner",
+        facultyIds: u.facultyIds ?? [],
+      }));
   },
 });
 
-// ========== INVITE MANAGEMENT ==========
-
-// Create an invite (admin only)
+/** Invites an email, or gives access straight away to someone who has signed in before */
 export const createInvite = mutation({
-  args: {
-    email: v.string(),
-    role: v.union(v.literal("admin"), v.literal("user")),
-  },
-  handler: async (ctx, { email, role }) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      throw new Error("Not authenticated");
-    }
-
-    const user = await ctx.db.get(userId);
-    if (user?.role !== "admin") {
-      throw new Error("Only admins can create invites");
-    }
-
+  args: { email: v.string(), facultyIds: v.array(v.id("faculties")) },
+  handler: async (ctx, { email, facultyIds }) => {
+    const actor = await requireOwner(ctx);
+    const { ids, names } = await checkFaculties(ctx, facultyIds);
     const normalizedEmail = email.toLowerCase().trim();
+    if (!normalizedEmail.includes("@")) throw new ConvexError("Write a full email address.");
 
-    // Check if invite already exists
-    const existing = await ctx.db
-      .query("invites")
-      .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
-      .first();
-
-    if (existing) {
-      throw new Error("Invite already exists for this email");
-    }
-
-    // Check if user already exists
     const existingUser = await ctx.db
       .query("users")
       .withIndex("email", (q) => q.eq("email", normalizedEmail))
       .first();
-
     if (existingUser) {
-      throw new Error("User already exists with this email");
+      if (existingUser.role === "owner" || existingUser.role === "admin") {
+        throw new ConvexError("This person already has access. Change it in the list below.");
+      }
+      await ctx.db.patch(existingUser._id, { role: "admin", facultyIds: ids });
+      await log(ctx, actor, "Gave admin access", { detail: `${normalizedEmail}: ${names}` });
+      return { success: true, invited: false };
     }
 
-    const inviteId = await ctx.db.insert("invites", {
+    const invites = await ctx.db
+      .query("invites")
+      .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
+      .collect();
+    if (invites.some((i) => !i.used)) throw new ConvexError("Invite already exists for this email");
+    await ctx.db.insert("invites", {
       email: normalizedEmail,
-      role,
-      invitedBy: userId,
+      role: "admin",
+      facultyIds: ids,
+      invitedBy: actor.userId,
       used: false,
       createdAt: Date.now(),
     });
-
-    return { success: true, inviteId };
+    await log(ctx, actor, "Invited an admin", { detail: `${normalizedEmail}: ${names}` });
+    return { success: true, invited: true };
   },
 });
 
-// Get all invites (admin only)
+/** Changes an admin's faculties. An empty list takes their access away, at once. */
+export const setAccess = mutation({
+  args: { userId: v.id("users"), facultyIds: v.array(v.id("faculties")) },
+  handler: async (ctx, { userId, facultyIds }) => {
+    const actor = await requireOwner(ctx);
+    const user = await ctx.db.get(userId);
+    if (!user) throw new ConvexError("User not found.");
+    if (user.role === "owner") throw new ConvexError("The owner's access can't be changed here.");
+    const who = user.email ?? user.name ?? "Unknown";
+    if (facultyIds.length === 0) {
+      await ctx.db.patch(userId, { role: "user", facultyIds: undefined });
+      await log(ctx, actor, "Removed an admin", { detail: who });
+      return;
+    }
+    const { ids, names } = await checkFaculties(ctx, facultyIds);
+    await ctx.db.patch(userId, { role: "admin", facultyIds: ids });
+    await log(ctx, actor, "Changed admin access", { detail: `${who}: ${names}` });
+  },
+});
+
 export const getInvites = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      return [];
-    }
-
-    const user = await ctx.db.get(userId);
-    if (user?.role !== "admin") {
-      return [];
-    }
-
+    if (!(await getActor(ctx))?.isOwner) return [];
     return await ctx.db.query("invites").order("desc").collect();
   },
 });
 
-// Delete an invite (admin only)
 export const deleteInvite = mutation({
   args: { inviteId: v.id("invites") },
   handler: async (ctx, { inviteId }) => {
-    const userId = await auth.getUserId(ctx);
-    if (!userId) {
-      throw new Error("Not authenticated");
-    }
-
-    const user = await ctx.db.get(userId);
-    if (user?.role !== "admin") {
-      throw new Error("Only admins can delete invites");
-    }
-
+    const actor = await requireOwner(ctx);
     const invite = await ctx.db.get(inviteId);
-    if (!invite) {
-      throw new Error("Invite not found");
-    }
-
-    if (invite.used) {
-      throw new Error("Cannot delete a used invite");
-    }
-
+    if (!invite) throw new ConvexError("Invite not found");
+    if (invite.used) throw new ConvexError("Cannot delete a used invite");
     await ctx.db.delete(inviteId);
+    await log(ctx, actor, "Cancelled an invite", { detail: invite.email });
     return { success: true };
   },
 });
@@ -149,6 +154,7 @@ export const hasUsers = query({
 });
 
 // Create first admin invite (only if no users exist).
+// After they sign in, make them the owner with setup:setOwner.
 // Internal so nobody on the internet can claim admin on an empty database. Run it from
 // the Convex dashboard (Functions > users:createFirstAdminInvite) or with
 // `npx convex run users:createFirstAdminInvite '{"email":"you@example.com"}'`.
@@ -158,13 +164,13 @@ export const createFirstAdminInvite = internalMutation({
     // Check if any users exist
     const existingUser = await ctx.db.query("users").first();
     if (existingUser) {
-      throw new Error("Users already exist. Contact an admin for an invite.");
+      throw new ConvexError("Users already exist. Contact an admin for an invite.");
     }
 
     // Check if any invites exist
     const existingInvite = await ctx.db.query("invites").first();
     if (existingInvite) {
-      throw new Error("An invite already exists.");
+      throw new ConvexError("An invite already exists.");
     }
 
     const normalizedEmail = email.toLowerCase().trim();
@@ -191,13 +197,11 @@ export const revokeAdmin = internalMutation({
     const users = (await ctx.db.query("users").collect()).filter(
       (u) => (u.email ?? "").toLowerCase().trim() === normalizedEmail
     );
-    const admins = (await ctx.db.query("users").collect()).filter((u) => u.role === "admin");
-    const remaining = admins.filter((u) => !users.some((x) => x._id === u._id));
-    if (remaining.length === 0) {
-      throw new Error("That would leave no admins. Keep at least one.");
+    if (users.some((u) => u.role === "owner")) {
+      throw new ConvexError("That is the owner. Choose a new owner first: setup:setOwner.");
     }
     for (const u of users) {
-      if (u.role === "admin") await ctx.db.patch(u._id, { role: "user" });
+      if (u.role === "admin") await ctx.db.patch(u._id, { role: "user", facultyIds: undefined });
     }
     const invites = await ctx.db
       .query("invites")

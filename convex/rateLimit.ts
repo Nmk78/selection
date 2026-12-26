@@ -37,8 +37,9 @@ export type Turn =
   | { busy: true; retryAfterMs: number }
   | { busy: false; miss: () => Promise<void> };
 
-export async function takeTurn(ctx: MutationCtx, name: LimitName, now = Date.now()): Promise<Turn> {
-  const limit = LIMITS[name];
+export async function takeTurn(ctx: MutationCtx, name: LimitName, now = Date.now(), openEvents = 1): Promise<Turn> {
+  // Shared by all live events (a wrong key belongs to none), so it grows with how many are open
+  const limit = LIMITS[name] * Math.max(1, openEvents);
   const windowStart = windowStartOf(now);
   const shard = Math.floor(Math.random() * SHARDS);
   const capacity = shardCapacity(limit, shard);

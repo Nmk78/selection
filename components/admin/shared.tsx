@@ -1,5 +1,6 @@
 "use client";
 
+import { ConvexError } from "convex/values";
 import { useEffect, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import {
@@ -57,6 +58,8 @@ export const TONE = {
  * "[CONVEX M(x:y)] [Request ID: …] Server Error\nUncaught Error: <message>\n at …".
  */
 export function serverMessage(error: unknown, fallback = "Something went wrong. Try again.") {
+  // Written for the admin by our own functions; anything else is hidden by the live server
+  if (error instanceof ConvexError && typeof error.data === "string") return error.data;
   if (!(error instanceof Error) || !error.message) return fallback;
   const raw = error.message;
   const uncaught = raw.match(/Uncaught Error:\s*([^\n]+)/);

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 export default function UserButton() {
   const { signOut } = useAuthActions();
   const user = useQuery(api.users.current);
+  const canOpenDashboard = useQuery(api.users.isAdmin);
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -46,7 +47,7 @@ export default function UserButton() {
         .slice(0, 2)
     : user.email?.charAt(0).toUpperCase() || "U";
 
-  const isAdmin = user.role === "admin";
+  const isAdmin = canOpenDashboard === true;
 
   return (
     <div className="relative" ref={dropdownRef}>

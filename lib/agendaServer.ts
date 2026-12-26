@@ -5,7 +5,10 @@ import { ConvexHttpClient } from "convex/browser";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { setAgendaScope } from "./agenda";
 import type { Live } from "./agendaShare";
+import { useRoomArg } from "./event";
 
 // The shared agenda, as fresh as this device can get it. Convex's live connection
 // is instant, but on a hall's weak internet it can die without either side noticing
@@ -29,6 +32,8 @@ type Store = {
   heard: boolean;
 };
 
+/** The event whose board this is; asked for by name when several are live */
+let room: Id<"metadata"> | undefined;
 let store: Store = { people: null, asked: null, sentAt: 0, heard: true };
 const listeners = new Set<() => void>();
 const empty: Store = store;
@@ -40,7 +45,15 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
-export const noteSent = (at: number) => at > store.sentAt && setStore({ sentAt: at });
+export const noteSent = (at: number, of?: Id<"metadata">) => of === room && at > store.sentAt && setStore({ sentAt: at });
+
+/** Switches everything about the agenda to this event. Call before the parts that read it are made. */
+export function enterAgenda(next?: Id<"metadata">) {
+  if (next === room) return;
+  room = next;
+  setAgendaScope(next);
+  store = empty;
+}
 
 /** For tests: forget everything heard so far */
 export const forgetServer = () => setStore({ people: null, asked: null, sentAt: 0, heard: true });
@@ -52,8 +65,8 @@ const inTime = <T,>(work: Promise<T>) =>
 
 /** undefined: not known yet. null: nothing shared yet. */
 export function useServerAgenda(): { plan: string | null | undefined; live: Live | null | undefined; sentAt: number } {
-  const plan = useQuery(api.agenda.plan);
-  const live = useQuery(api.agenda.live);
+  const plan = useQuery(api.agenda.plan, useRoomArg());
+  const live = useQuery(api.agenda.live, useRoomArg());
   const { asked, sentAt } = useSyncExternalStore(subscribe, () => store, () => empty);
   if (asked && (!live || typeof plan !== "string" || asked.live.at > live.at)) return { ...asked, sentAt };
   return { plan, live, sentAt };
@@ -61,8 +74,8 @@ export function useServerAgenda(): { plan: string | null | undefined; live: Live
 
 /** The live event's candidates and finalists: whichever answer was heard last */
 export function useServerPeople(): People | undefined {
-  const list = useQuery(api.candidates.getAll);
-  const finalists = useQuery(api.candidates.getFinalistIds);
+  const list = useQuery(api.candidates.getAll, useRoomArg());
+  const finalists = useQuery(api.candidates.getFinalistIds, useRoomArg());
   const { people } = useSyncExternalStore(subscribe, () => store, () => empty);
   const heard = useRef({ list, finalists, at: 0 });
   if (heard.current.list !== list || heard.current.finalists !== finalists) heard.current = { list, finalists, at: Date.now() };
@@ -89,19 +102,21 @@ export function useAskServer(on: boolean) {
     let turn = 0;
     let missed = 0;
     const client = plainClient();
+    const arg = room ? { room } : {};
     const ask = async () => {
       try {
         if (document.visibilityState === "visible") {
-          const live = await inTime(client.query(api.agenda.live, {}));
+          const live = await inTime(client.query(api.agenda.live, arg));
+          if (stop) return;
           missed = 0;
           if (!store.heard) setStore({ heard: true });
           if (live && (live.at !== store.asked?.live.at || live.tag !== store.asked.live.tag)) {
-            const plan = await inTime(client.query(api.agenda.plan, {}));
+            const plan = await inTime(client.query(api.agenda.plan, arg));
             if (plan && !stop) setStore({ asked: { plan, live } });
           }
           if (turn++ % PEOPLE_EVERY === 0) {
             const heard = Date.now();
-            const [list, finalists] = await inTime(Promise.all([client.query(api.candidates.getAll, {}), client.query(api.candidates.getFinalistIds, {})]));
+            const [list, finalists] = await inTime(Promise.all([client.query(api.candidates.getAll, arg), client.query(api.candidates.getFinalistIds, arg)]));
             const now = { list: [...list].sort((a, b) => a._creationTime - b._creationTime), finalists };
             // The same answer again isn't news
             const old = store.people && JSON.stringify([store.people.list, store.people.finalists]);

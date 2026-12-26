@@ -10,7 +10,10 @@ import { Doc, Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import Container from "@/components/site/Container";
 import EmptyState from "@/components/site/EmptyState";
-import AdminNav, { type AdminTab, isAdminTab } from "@/components/admin/AdminNav";
+import ActivityLog from "@/components/admin/ActivityLog";
+import FacultyManager from "@/components/admin/FacultyManager";
+import { FrozenNote } from "@/components/admin/Freeze";
+import AdminNav, { type AdminTab, isAdminTab, isOwnerTab } from "@/components/admin/AdminNav";
 import AgendaControl from "@/components/agenda/AgendaControl";
 import { AgendaHost } from "@/components/agenda/useAgendaSync";
 import { PasscodeProvider } from "@/components/admin/Passcode";
@@ -18,7 +21,6 @@ import OverviewSection from "@/components/admin/OverviewSection";
 import CandidateManager from "@/components/admin/CandidateManager";
 import CandidateDialog from "@/components/admin/CandidateDialog";
 import SecretKeyManager from "@/components/admin/SecretKeyManager";
-import SecretKeyPrintBtn from "@/components/admin/SecretKeyPrintBtn";
 import SiteQrCard from "@/components/admin/SiteQrCard";
 import SpecialKeyManager from "@/components/admin/SpecialKeyManager";
 import CheerPresetManager from "@/components/admin/CheerPresetManager";
@@ -29,6 +31,8 @@ import MetadataForm from "@/components/admin/MetaDataForm";
 import InviteManager from "@/components/admin/InviteManager";
 import { AdminModal, Dot, EmptyHint, SectionHeader } from "@/components/admin/shared";
 import { isJudging, isStudentVoting } from "@/convex/rounds";
+import { enterAgenda } from "@/lib/agendaServer";
+import { EventProvider } from "@/lib/event";
 
 interface Metadata {
   _id: Id<"metadata">;
@@ -74,8 +78,37 @@ function useAdminTab() {
   return [tab, setTab] as const;
 }
 
+// The chosen event lives in ?event= like the tab, and is remembered for next time
+const LAST_EVENT = "pu_admin_event";
+function useChosenEvent<T extends { _id: string }>(events: T[] | undefined) {
+  const params = useSearchParams();
+  const pathname = usePathname();
+  const router = useNextRouter();
+  const [last, setLast] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setLast(localStorage.getItem(LAST_EVENT));
+    } catch {}
+  }, []);
+  const wanted = params.get("event");
+  const event = events?.find((e) => e._id === wanted) ?? events?.find((e) => e._id === last) ?? events?.[0];
+  const choose = (id: string) => {
+    try {
+      localStorage.setItem(LAST_EVENT, id);
+    } catch {}
+    setLast(id);
+    const q = new URLSearchParams(params.toString());
+    q.set("event", id);
+    router.replace(`${pathname}?${q}`, { scroll: false });
+  };
+  return [event, choose] as const;
+}
+
 function AdminContent() {
-  const [tab, setTab] = useAdminTab();
+  const [chosenTab, setTab] = useAdminTab();
+  const access = useQuery(api.users.access);
+  const isOwner = access?.isOwner === true;
+  const tab: AdminTab = isOwnerTab(chosenTab) && !isOwner ? "overview" : chosenTab;
 
   // null = closed; "new" = add; otherwise the candidate id
   const [candidateDialog, setCandidateDialog] = useState<string | null>(null);
@@ -109,8 +142,10 @@ function AdminContent() {
   const [resultsVisible, setResultsVisible] = useState(false);
 
   const user = useQuery(api.users.current);
-  const isAdmin = useQuery(api.users.isAdmin);
-  const activeRoom = useQuery(api.metadata.getActive);
+  const mine = useQuery(api.metadata.getMine);
+  const live = useMemo(() => mine?.filter((r) => r.active), [mine]);
+  const [chosen, chooseEvent] = useChosenEvent(live);
+  const activeRoom = live === undefined ? undefined : (chosen ?? null);
 
   const userId = user?._id;
   // A vote (students or judges) is open right now
@@ -130,17 +165,17 @@ function AdminContent() {
     setMetaDataModal(true);
   };
 
-  if (user === undefined || isAdmin === undefined) {
+  if (user === undefined || access === undefined || mine === undefined) {
     return <DashboardSkeleton />;
   }
 
-  if (!isAdmin) {
+  if (!access) {
     return (
       <Container className="py-16">
         <EmptyState
           className="mx-auto max-w-md"
           title="Access denied"
-          description="You don't have admin access. Ask an admin to invite the email you signed in with."
+          description="You don't have admin access. Ask the owner to give access to the email you signed in with."
         />
       </Container>
     );
@@ -149,37 +184,57 @@ function AdminContent() {
   const noEvent = activeRoom === null;
   const goToEvents = () => setTab("events");
 
+  // Everything below is about this event, and starts afresh when another is chosen
+  enterAgenda(activeRoom?._id);
+
   return (
-    <Container className="pb-16">
+    <EventProvider room={activeRoom?._id ?? null}>
+    <Container className="pb-16" key={activeRoom?._id}>
       <h1 className="sr-only">Admin</h1>
-      <AgendaHost />
+      {activeRoom && <AgendaHost />}
 
       <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10 lg:pt-8">
         <AdminNav
           current={tab}
           onSelect={setTab}
-          eventTitle={activeRoom === undefined ? undefined : (activeRoom?.title ?? null)}
+          eventTitle={activeRoom?.title ?? null}
+          events={live ?? []}
+          eventId={activeRoom?._id}
+          onEvent={chooseEvent}
+          isOwner={isOwner}
           badges={{
             overview: voteOpen ? <Dot className="bg-green-500" /> : undefined,
           }}
         />
 
         <main className="min-w-0 pt-6 lg:pt-0">
+          {activeRoom && !isOwnerTab(tab) && tab !== "events" && <FrozenNote room={activeRoom} isOwner={isOwner} />}
           <PasscodeProvider>
           {tab === "overview" && (
             <OverviewSection
               goTo={setTab}
               onCreateEvent={openNewEvent}
+              isOwner={isOwner}
               resultsVisible={resultsVisible}
               setResultsVisible={setResultsVisible}
             />
           )}
 
-          {tab === "agenda" && <AgendaControl />}
+          {tab === "agenda" &&
+            (noEvent ? (
+              <EmptyHint title="No live event" description="Each event has its own agenda board. Make one live first.">
+                <Button variant="outline" className="h-11 sm:h-10" onClick={goToEvents}>
+                  Go to Events
+                </Button>
+              </EmptyHint>
+            ) : (
+              <AgendaControl />
+            ))}
 
           {tab === "candidates" && (
             <CandidateManager
               hasActiveEvent={!noEvent}
+              frozen={activeRoom?.frozen}
               onAdd={() => setCandidateDialog("new")}
               onEdit={(id) => setCandidateDialog(id)}
               onGoToEvents={goToEvents}
@@ -201,8 +256,8 @@ function AdminContent() {
                 </EmptyHint>
               ) : userId ? (
                 <>
-                  <SecretKeyManager printButton={<SecretKeyPrintBtn userId={userId} />} />
-                  <SpecialKeyManager userId={userId} eventTitle={activeRoom?.title} />
+                  <SecretKeyManager isOwner={isOwner} frozen={!!activeRoom?.frozen} />
+                  <SpecialKeyManager eventTitle={activeRoom?.title} />
                 </>
               ) : (
                 <div className="space-y-3">
@@ -237,6 +292,7 @@ function AdminContent() {
 
           {tab === "events" && (
             <ArchiveManager
+              isOwner={isOwner}
               setMetaDataModal={(param, archiveData) => {
                 if (param === true) {
                   setEditingMetadata(archiveData || null);
@@ -249,6 +305,8 @@ function AdminContent() {
           )}
 
           {tab === "admins" && <InviteManager />}
+          {tab === "faculties" && <FacultyManager />}
+          {tab === "activity" && <ActivityLog />}
           </PasscodeProvider>
         </main>
       </div>
@@ -288,6 +346,7 @@ function AdminContent() {
         </AdminModal>
       )}
     </Container>
+    </EventProvider>
   );
 }
 

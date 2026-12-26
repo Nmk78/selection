@@ -40,7 +40,7 @@ export const migrateCandidates = internalMutation({
   handler: async (ctx, { docs }) => {
     // Get the currently active room
     const activeRooms = await ctx.db.query("metadata").withIndex("by_active", (q) => q.eq("active", true)).collect();
-    if (activeRooms.length === 0) throw new Error("No active room found.");
+    if (activeRooms.length !== 1) throw new Error(`Needs exactly one live event, found ${activeRooms.length}.`);
     const activeRoomId = activeRooms[0]._id;
 
     let migratedCount = 0;

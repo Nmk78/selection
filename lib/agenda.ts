@@ -244,12 +244,18 @@ function goToKeepingPlay(a: Agenda): Agenda {
 // Shared between the two windows
 // ---------------------------------------------------------------------------
 
+// Each event has its own agenda, screen and places in this browser, so working on
+// one faculty's show never touches another's. Set by enterAgenda (agendaServer.ts).
+let scope = "";
+export const setAgendaScope = (room?: string) => void (scope = room ? `:${room}` : "");
+export const scoped = (key: string) => key + scope;
+
 const KEY = "pu_agenda_v2";
 const CHANGED = "pu-agenda";
 
 let cache: { raw: string | null; value: Agenda | null } = { raw: null, value: null };
 function read(): Agenda | null {
-  const raw = localStorage.getItem(KEY);
+  const raw = localStorage.getItem(scoped(KEY));
   if (raw !== cache.raw) cache = { raw, value: parseAgenda(raw) };
   return cache.value;
 }
@@ -269,7 +275,7 @@ export function saveAgenda(a: Agenda, above = 0) {
 
 /** Take over an agenda as it is, from another device */
 export function adoptAgenda(a: Agenda) {
-  localStorage.setItem(KEY, JSON.stringify(a));
+  localStorage.setItem(scoped(KEY), JSON.stringify(a));
   window.dispatchEvent(new Event(CHANGED));
 }
 
@@ -344,8 +350,9 @@ export function setMyVideo(video: VideoRef) {
 // directly and not the internet
 const HOST = "pu_agenda_host";
 export function saysHostHere() {
-  const say = () => localStorage.setItem(HOST, String(Date.now()));
-  const gone = () => localStorage.removeItem(HOST);
+  const key = scoped(HOST);
+  const say = () => localStorage.setItem(key, String(Date.now()));
+  const gone = () => localStorage.removeItem(key);
   say();
   const id = setInterval(say, 2000);
   window.addEventListener("pagehide", gone);
@@ -356,7 +363,7 @@ export function saysHostHere() {
   };
 }
 // Browsers slow timers down in covered windows, so allow for a late one
-export const isHostHere = () => Date.now() - Number(localStorage.getItem(HOST) ?? 0) < 65_000;
+export const isHostHere = () => Date.now() - Number(localStorage.getItem(scoped(HOST)) ?? 0) < 65_000;
 
 // The big screen reports every couple of seconds that it's open, and how many
 // candidate photos it has ready
@@ -365,13 +372,13 @@ const ALIVE = "pu_agenda_screen";
 export type ScreenReport = { ready: number; total: number; videoFailed: boolean };
 export function useReportScreen({ ready, total, videoFailed }: ScreenReport) {
   useEffect(() => {
-    const say = () => localStorage.setItem(ALIVE, JSON.stringify({ at: Date.now(), ready, total, videoFailed }));
+    const say = () => localStorage.setItem(scoped(ALIVE), JSON.stringify({ at: Date.now(), ready, total, videoFailed }));
     say();
     const id = setInterval(say, 2000);
     return () => clearInterval(id);
   }, [ready, total, videoFailed]);
   useEffect(() => {
-    const gone = () => localStorage.removeItem(ALIVE);
+    const gone = () => localStorage.removeItem(scoped(ALIVE));
     window.addEventListener("pagehide", gone);
     return () => {
       window.removeEventListener("pagehide", gone);
@@ -385,7 +392,7 @@ export function useScreenReport(): ScreenReport | null {
     const check = () => {
       let next: ScreenReport | null = null;
       try {
-        const r = JSON.parse(localStorage.getItem(ALIVE) ?? "null");
+        const r = JSON.parse(localStorage.getItem(scoped(ALIVE)) ?? "null");
         // Browsers slow timers down in covered windows, so allow for a late one
         if (r && Date.now() - r.at < 65_000) next = { ready: r.ready, total: r.total, videoFailed: r.videoFailed === true };
       } catch {}
@@ -405,14 +412,14 @@ export type PlayPlace = { stage: "logo" | "video"; elapsed: number; index: numbe
 const PLACE = "pu_agenda_place";
 const places = (): Partial<Record<string, PlayPlace>> => {
   try {
-    return JSON.parse(localStorage.getItem(PLACE) ?? "{}") ?? {};
+    return JSON.parse(localStorage.getItem(scoped(PLACE)) ?? "{}") ?? {};
   } catch {
     return {};
   }
 };
 export const readPlace = (id: string): PlayPlace => ({ stage: "logo", elapsed: 0, index: 0, time: 0, ...places()[id] });
-export const savePlace = (id: string, p: PlayPlace) => localStorage.setItem(PLACE, JSON.stringify({ ...places(), [id]: p }));
-export const clearPlaces = () => localStorage.removeItem(PLACE);
+export const savePlace = (id: string, p: PlayPlace) => localStorage.setItem(scoped(PLACE), JSON.stringify({ ...places(), [id]: p }));
+export const clearPlaces = () => localStorage.removeItem(scoped(PLACE));
 
 // ---------------------------------------------------------------------------
 // Videos: kept in this browser (IndexedDB), so a reload doesn't lose them
@@ -449,7 +456,13 @@ export async function putVideo(file: File): Promise<string> {
 export const deleteVideo = (id: string) => videos("readwrite", (s) => s.delete(id));
 /** Free the space of videos no section uses any more */
 export async function tidyVideos(a: Agenda) {
-  const used = new Set([...a.videos, ...a.items.flatMap((i) => (i.video ? [i.video] : []))].map((v) => v.id));
+  const videosOf = (x: Agenda | null) => (x ? [...x.videos, ...x.items.flatMap((i) => (i.video ? [i.video] : []))].map((v) => v.id) : []);
+  const used = new Set(videosOf(a));
+  // The agendas of other events in this browser keep theirs
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(KEY) && key !== scoped(KEY)) videosOf(parseAgenda(localStorage.getItem(key))).forEach((id) => used.add(id));
+  }
   // The dashboard may be open on the projector's laptop too: keep the video chosen there
   const mine = readMyVideo();
   if (mine) used.add(mine.id);

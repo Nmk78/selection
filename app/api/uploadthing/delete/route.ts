@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { utapi } from "@/app/server/uploadthing";
-import { isAdminRequest } from "@/lib/server-auth";
+import { isAdminRequest, mayDeleteFiles } from "@/lib/server-auth";
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +22,10 @@ export async function POST(request: NextRequest) {
         { error: "File keys are required" },
         { status: 400 }
       );
+    }
+
+    if (!(await mayDeleteFiles(request, fileKeys))) {
+      return NextResponse.json({ error: "These photos belong to an event you can't change" }, { status: 403 });
     }
 
     // Delete files from UploadThing

@@ -3,6 +3,7 @@
 import { useQuery } from "convex/react";
 import { BarChart3, Eye, EyeOff, Plus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useEventRoom, useRoomArg } from "@/lib/event";
 import { normalizeRound } from "@/convex/rounds";
 import { Button } from "@/components/ui/button";
 import { useAskPasscode } from "./Passcode";
@@ -19,15 +20,17 @@ export default function OverviewSection({
   onCreateEvent,
   resultsVisible,
   setResultsVisible,
+  isOwner,
 }: {
   goTo: (tab: AdminTab) => void;
   onCreateEvent: () => void;
   resultsVisible: boolean;
   setResultsVisible: (v: boolean) => void;
+  isOwner: boolean;
 }) {
-  const room = useQuery(api.metadata.getActive);
-  const candidates = useQuery(api.candidates.getAll);
-  const announcements = useQuery(api.announcements.getAll);
+  const room = useEventRoom();
+  const candidates = useQuery(api.candidates.getAll, useRoomArg());
+  const announcements = useQuery(api.announcements.getAll, isOwner ? {} : "skip");
   const keys = useKeyStats();
   const judges = useJudgeCodes();
   const ask = useAskPasscode();
@@ -80,7 +83,7 @@ export default function OverviewSection({
         </section>
       )}
 
-      {room && <FinalistBadges room={room} />}
+      {room && !room.frozen && <FinalistBadges room={room} />}
 
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <StatTile
@@ -120,13 +123,13 @@ export default function OverviewSection({
           hint={judging ? "Codes that have submitted" : !judges.loading && judges.codes.length === 0 ? "None yet. Add them →" : "Print cards in Keys"}
           onClick={() => goTo("keys")}
         />
-        <StatTile
+        {isOwner && <StatTile
           label="Banner"
           loading={announcements === undefined}
           value={banner}
           hint={banner === 0 ? "Nothing on the site banner" : banner === 1 ? "announcement showing" : "announcements showing"}
           onClick={() => goTo("announcements")}
-        />
+        />}
       </div>
 
       <section className="rounded-lg border border-gray-200 bg-white" aria-labelledby="results-title">

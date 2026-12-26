@@ -1,21 +1,35 @@
-import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
+import { MutationCtx, mutation, query } from "./_generated/server";
+import { Id } from "./_generated/dataModel";
 import { generateSlug } from "./help";
 import { findTies, scoreRoom } from "./scoreCalculation";
 import {
+  canManage,
   canSeeScores,
-  findJudgeKey,
+  findLiveJudgeKey,
   getActiveRoom,
-  getAdminUserId,
+  getActor,
   getJudgeShortlist,
+  getLiveRooms,
   judgingStarted,
-  requireAdmin,
+  managedRoom,
+  requireManagedRoom,
+  requireRoomWrite,
 } from "./authz";
+import { log } from "./activity";
 import { finalistsAnnounced, isJudging, normalizeRound } from "./rounds";
 
 // Neutral order for finalist lists: by id, so the order says nothing about the vote
 const byId = <T extends { _id: string }>(list: T[]) =>
   [...list].sort((a, b) => (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
+
+/** A candidate the caller may change: in an event of theirs that isn't frozen */
+async function requireCandidateWrite(ctx: MutationCtx, id: Id<"candidates">) {
+  const candidate = await ctx.db.get(id);
+  if (!candidate) throw new ConvexError("Candidate not found");
+  const { actor, room } = await requireRoomWrite(ctx, candidate.roomId);
+  return { actor, room, candidate };
+}
 
 // Fisher-Yates shuffle algorithm
 function shuffleArray<T>(array: T[]): T[] {
@@ -29,12 +43,9 @@ function shuffleArray<T>(array: T[]): T[] {
 
 // Get all candidates for active room
 export const getAll = query({
-  args: {},
-  handler: async (ctx) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const activeMetadata = await getActiveRoom(ctx, args.room);
 
     if (!activeMetadata) {
       return [];
@@ -85,19 +96,22 @@ export const getByRoomId = query({
 });
 
 // Get candidate by ID
-// Slugs are only unique within a room, so look in the active room only.
+// Slugs are only unique within a room, so look in live events only.
 // Candidates from earlier events are served by archive.getArchivedCandidateBySlug.
 export const getBySlug = query({
-  args: { slug: v.string() },
+  args: { slug: v.string(), room: v.optional(v.id("metadata")) },
   handler: async (ctx, args) => {
-    const activeRoom = await getActiveRoom(ctx);
-    if (!activeRoom) return null;
-    return await ctx.db
-      .query("candidates")
-      .withIndex("by_slug_roomId", (q) =>
-        q.eq("slug", args.slug).eq("roomId", activeRoom._id)
-      )
-      .first();
+    // A link that doesn't say which event (from before faculties): the first live event with that name
+    const rooms = args.room ? [await getActiveRoom(ctx, args.room)] : await getLiveRooms(ctx);
+    for (const room of rooms) {
+      if (!room) continue;
+      const found = await ctx.db
+        .query("candidates")
+        .withIndex("by_slug_roomId", (q) => q.eq("slug", args.slug).eq("roomId", room._id))
+        .first();
+      if (found) return found;
+    }
+    return null;
   },
 });
 export const getById = query({
@@ -110,15 +124,9 @@ export const getById = query({
 // Get candidates with stats (votes + ratings) for active room
 // For leaderboard
 export const getWithStats = query({
-  args: {},
-  handler: async (ctx) => {
-    if (!(await getAdminUserId(ctx))) {
-      return [];
-    }
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const activeMetadata = await managedRoom(ctx, args.room);
 
     if (!activeMetadata) {
       return [];
@@ -150,12 +158,9 @@ export const getWithStats = query({
 });
 
 export const getWithStatsForLeaderboard = query({
-  args: {},
-  handler: async (ctx) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const activeMetadata = await getActiveRoom(ctx, args.room);
 
     if (!activeMetadata || !(await canSeeScores(ctx, activeMetadata))) {
       return [];
@@ -245,12 +250,9 @@ export const getWithStatsByRoomId = query({
 
 // Get top candidates (King, Queen, Prince, Princess) for active room
 export const getTopCandidates = query({
-  args: {},
-  handler: async (ctx) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const activeMetadata = await getActiveRoom(ctx, args.room);
 
     // Winners stay hidden until results are published (admins can always see them)
     if (!activeMetadata || !(await canSeeScores(ctx, activeMetadata))) {
@@ -332,12 +334,9 @@ export const getTopCandidatesByRoomId = query({
 
 // Get candidates for second round (top N males and females)
 export const getForSecondRound = query({
-  args: {},
-  handler: async (ctx) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const activeMetadata = await getActiveRoom(ctx, args.room);
 
     if (!activeMetadata || !(await canSeeScores(ctx, activeMetadata))) {
       return { topMales: [], topFemales: [], eligibleCandidates: [] };
@@ -385,18 +384,20 @@ export const getForSecondRound = query({
 // preview, Second vote), or for an admin. The finalists come in id order with
 // no scores, so the list doesn't leak the standings.
 export const getForJudge = query({
-  args: { code: v.optional(v.string()) },
+  args: { code: v.optional(v.string()), room: v.optional(v.id("metadata")) },
   handler: async (ctx, args) => {
     const empty = { topMales: [], topFemales: [], eligibleCandidates: [] };
-    const activeMetadata = await getActiveRoom(ctx);
+    // The code says which event; only the dashboard asks without one
+    const byCode = args.code ? await findLiveJudgeKey(ctx, await getLiveRooms(ctx), args.code) : null;
+    const activeMetadata = byCode?.room ?? (await getActiveRoom(ctx, args.room));
     if (!activeMetadata) return empty;
 
-    if (!(await getAdminUserId(ctx))) {
+    if (!(await canManage(ctx, activeMetadata))) {
       const round = normalizeRound(activeMetadata.round);
       const open = round === "secondPreview" || isJudging(round);
       // A used code still gets the list, so the page doesn't change under a
       // judge who has just submitted
-      if (!open || !args.code || !(await findJudgeKey(ctx, activeMetadata._id, args.code))) {
+      if (!open || !byCode) {
         return empty;
       }
     }
@@ -429,12 +430,9 @@ export const getForJudge = query({
 
 // Get all candidate images for active room
 export const getAllImages = query({
-  args: {},
-  handler: async (ctx) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const activeMetadata = await getActiveRoom(ctx, args.room);
 
     if (!activeMetadata) {
       return [];
@@ -456,27 +454,28 @@ export const getAllImages = query({
 // numbers; the dashboard warns about it.
 function checkNumber(n?: number | null) {
   if (n !== undefined && n !== null && (!Number.isInteger(n) || n < 1 || n > 999)) {
-    throw new Error("The KS / QS number must be a whole number from 1 to 999.");
+    throw new ConvexError("The KS / QS number must be a whole number from 1 to 999.");
   }
 }
 
 export const setNumber = mutation({
   args: { id: v.id("candidates"), number: v.union(v.number(), v.null()) },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
     checkNumber(args.number);
-    if (!(await ctx.db.get(args.id))) throw new Error("Candidate not found");
+    const { actor, candidate } = await requireCandidateWrite(ctx, args.id);
     await ctx.db.patch(args.id, { number: args.number ?? undefined });
+    await log(ctx, actor, "Changed a KS / QS number", {
+      roomId: candidate.roomId,
+      detail: `${candidate.name}: ${candidate.number ?? "none"} to ${args.number ?? "none"}`,
+    });
   },
 });
 
 /** Gives everyone in the live event without a number the next free one, in the order they were added */
 export const numberTheRest = mutation({
-  args: {},
-  handler: async (ctx) => {
-    await requireAdmin(ctx);
-    const room = await getActiveRoom(ctx);
-    if (!room) throw new Error("No active room!");
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const { actor, room } = await requireManagedRoom(ctx, args.room);
     const all = await ctx.db
       .query("candidates")
       .withIndex("by_roomId", (q) => q.eq("roomId", room._id))
@@ -492,12 +491,14 @@ export const numberTheRest = mutation({
         await ctx.db.patch(c._id, { number: next });
       }
     }
+    await log(ctx, actor, "Numbered the candidates without a number", { roomId: room._id });
   },
 });
 
 // Create candidate
 export const create = mutation({
   args: {
+    room: v.optional(v.id("metadata")),
     name: v.string(),
     intro: v.string(),
     gender: v.union(v.literal("male"), v.literal("female")),
@@ -511,16 +512,8 @@ export const create = mutation({
     number: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const { actor, room: activeMetadata } = await requireManagedRoom(ctx, args.room);
     checkNumber(args.number);
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
-
-    if (!activeMetadata) {
-      throw new Error("No active room!");
-    }
 
     // Generate a unique slug
     // Names written only in Myanmar script produce an empty slug, so fall back to "candidate"
@@ -556,6 +549,7 @@ export const create = mutation({
       number: args.number,
     });
 
+    await log(ctx, actor, "Added a candidate", { roomId: activeMetadata._id, detail: args.name });
     return await ctx.db.get(id);
   },
 });
@@ -578,17 +572,13 @@ export const update = mutation({
     number: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
     checkNumber(args.number);
     const { id, ...data } = args;
 
-    const existing = await ctx.db.get(id);
-    if (!existing) {
-      throw new Error("Candidate not found");
-    }
+    const { actor, candidate: existing } = await requireCandidateWrite(ctx, id);
     // Once a judge has rated, the finalists per category are fixed
     if (data.gender !== existing.gender && (await judgingStarted(ctx, existing.roomId))) {
-      throw new Error("Judges have already rated with their codes, so a candidate's category (male or female) can't change.");
+      throw new ConvexError("Judges have already rated with their codes, so a candidate's category (male or female) can't change.");
     }
 
     await ctx.db.patch(id, {
@@ -605,6 +595,7 @@ export const update = mutation({
       ...(data.number !== undefined && { number: data.number ?? undefined }),
     });
 
+    await log(ctx, actor, "Edited a candidate", { roomId: existing.roomId, detail: data.name });
     return await ctx.db.get(id);
   },
 });
@@ -613,7 +604,7 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("candidates") },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const { actor, candidate } = await requireCandidateWrite(ctx, args.id);
     // Also delete associated votes
     const votes = await ctx.db
       .query("votes")
@@ -625,6 +616,7 @@ export const remove = mutation({
     }
 
     await ctx.db.delete(args.id);
+    await log(ctx, actor, "Deleted a candidate", { roomId: candidate.roomId, detail: candidate.name });
     return { success: true };
   },
 });
@@ -636,11 +628,7 @@ export const removeImage = mutation({
     imageUrl: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    const candidate = await ctx.db.get(args.candidateId);
-    if (!candidate) {
-      throw new Error("Candidate not found");
-    }
+    const { actor, candidate } = await requireCandidateWrite(ctx, args.candidateId);
 
     // Check if it's the profile image
     if (candidate.profileImage === args.imageUrl) {
@@ -657,6 +645,7 @@ export const removeImage = mutation({
       });
     }
 
+    await log(ctx, actor, "Removed a photo", { roomId: candidate.roomId, detail: candidate.name });
     return { success: true };
   },
 });
@@ -665,9 +654,9 @@ export const removeImage = mutation({
 // Public from Second preview (finalists announced); empty before that so the
 // running order isn't revealed early.
 export const getFinalistIds = query({
-  args: {},
-  handler: async (ctx) => {
-    const room = await getActiveRoom(ctx);
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const room = await getActiveRoom(ctx, args.room);
     if (!room || !finalistsAnnounced(room.round)) {
       return [];
     }
@@ -679,10 +668,9 @@ export const getFinalistIds = query({
 // Admin only: ties the organisers should know about in the live event, at the
 // finalist cut-off and at the winner places. The order itself is unchanged.
 export const getTies = query({
-  args: {},
-  handler: async (ctx) => {
-    if (!(await getAdminUserId(ctx))) return [];
-    const room = await getActiveRoom(ctx);
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const room = await managedRoom(ctx, args.room);
     if (!room) return [];
     const candidates = await ctx.db
       .query("candidates")
@@ -693,5 +681,27 @@ export const getTies = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", room._id))
       .collect();
     return findTies(room, candidates, votes);
+  },
+});
+
+/**
+ * May the caller delete these uploaded files? Asked by the site's file-delete
+ * route. A photo any candidate still uses can only go if the caller manages
+ * that event and it isn't frozen. Photos nobody uses are fine for any admin.
+ */
+export const canDeleteFiles = query({
+  args: { fileKeys: v.array(v.string()) },
+  handler: async (ctx, { fileKeys }) => {
+    if (!(await getActor(ctx))) return false;
+    const allowed = new Map<string, boolean>();
+    for (const room of await ctx.db.query("metadata").collect()) {
+      allowed.set(room._id, !room.frozen && (await canManage(ctx, room)));
+    }
+    for (const c of await ctx.db.query("candidates").collect()) {
+      if (allowed.get(c.roomId)) continue;
+      const urls = [c.profileImage, ...c.carouselImages];
+      if (fileKeys.some((key) => urls.some((u) => u.includes(key)))) return false;
+    }
+    return true;
   },
 });

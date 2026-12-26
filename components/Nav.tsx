@@ -7,6 +7,7 @@ import { Archive, ChevronDown, Gavel, Home, Menu, ScrollText, Sparkles, TicketCh
 import { Authenticated, useQuery } from "convex/react";
 import { useLocale, useTranslations } from "next-intl";
 import { api } from "@/convex/_generated/api";
+import { facultyPath } from "@/lib/event";
 import { Link, usePathname } from "@/i18n/routing";
 import UserButton from "@/components/auth/UserButton";
 import LanguageToggle from "@/components/LanguageToggle";
@@ -47,24 +48,27 @@ export default function Nav() {
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   const archives = useQuery(api.archive.getArchiveMetadatas)?.data ?? [];
-  const round = useQuery(api.metadata.getActive)?.round;
+  const live = useQuery(api.metadata.getLive) ?? [];
+  // On a faculty's pages, Results means that faculty's, once they are out
+  const here = live.find((r) => r.faculty && (pathname === facultyPath(r.faculty.slug) || pathname.startsWith(`${facultyPath(r.faculty.slug)}/`)));
+  const resultsHref = here && live.length > 1 && resultsOut(here.round) ? `${facultyPath(here.faculty!.slug)}/results` : "/results";
 
   const items: Item[] = [
     { href: "/", label: t("home"), icon: <Home className="h-4 w-4" /> },
     { href: "/check", label: t("check"), icon: <TicketCheck className="h-4 w-4" /> },
     { href: "/policy", label: t("policy"), icon: <ScrollText className="h-4 w-4" /> },
     {
-      href: "/results",
+      href: resultsHref,
       label: t("results"),
       icon: <Trophy className="h-4 w-4" />,
-      disabled: !resultsOut(round),
+      disabled: !live.some((r) => resultsOut(r.round)),
       hint: t("availableWhenResultsPublished"),
     },
     {
       href: "/judge",
       label: t("judge"),
       icon: <Gavel className="h-4 w-4" />,
-      disabled: !isJudging(round),
+      disabled: !live.some((r) => isJudging(r.round)),
       hint: t("availableOnlyForJudge"),
     },
   ];
@@ -74,7 +78,9 @@ export default function Nav() {
   }));
 
   const isActive = (href: string) =>
-    href === "/" ? pathname === "/" || pathname.startsWith("/candidate") : pathname.startsWith(href);
+    href === "/"
+      ? pathname === "/" || pathname.startsWith("/candidate") || (pathname.startsWith("/f/") && !pathname.endsWith("/results"))
+      : pathname.startsWith(href);
   const archiveActive = pathname.startsWith("/archive");
 
   // Close everything on navigation

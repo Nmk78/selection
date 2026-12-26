@@ -25,7 +25,8 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useEventRoom, useRoomId } from "@/lib/event";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import Photo from "@/components/site/Photo";
@@ -260,6 +261,8 @@ export default function AgendaControl() {
 
 function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
   const locale = useLocale();
+  const roomId = useRoomId();
+  const screenPath = `/${locale}/agenda/screen${roomId ? `?event=${roomId}` : ""}`;
   const screen = useScreenReport();
   const [blocked, setBlocked] = useState(false);
   const [restarting, setRestarting] = useState(false);
@@ -278,9 +281,9 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
   const openScreen = () => {
     // An empty address finds the window if it's already open, without reloading
     // it: a stray click mid-song must not stop the video
-    const w = window.open("", "pu-agenda-screen", "popup,width=1280,height=720");
+    const w = window.open("", `pu-agenda-screen-${roomId ?? ""}`, "popup,width=1280,height=720");
     setBlocked(!w);
-    if (w && !w.location.pathname.endsWith("/agenda/screen")) w.location.href = `/${locale}/agenda/screen`;
+    if (w && !w.location.pathname.endsWith("/agenda/screen")) w.location.href = screenPath;
     w?.focus();
   };
 
@@ -425,7 +428,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
           size="sm"
           className="mt-2"
           onClick={() =>
-            navigator.clipboard.writeText(`${window.location.origin}/${locale}/agenda/screen`).then(
+            navigator.clipboard.writeText(`${window.location.origin}${screenPath}`).then(
               () => setCopied(true),
               () => {}
             )
@@ -469,7 +472,7 @@ function LivePanel({ agenda, data }: { agenda: Agenda; data: Data }) {
 
 /** Who the top candidates are, and what the admin has to do before they appear */
 function TopNote({ known }: { known: boolean }) {
-  const room = useQuery(api.metadata.getActive);
+  const room = useEventRoom();
   const men = room?.maleForSecondRound;
   const women = room?.femaleForSecondRound;
   return (
@@ -595,6 +598,7 @@ function NumbersPanel({ data }: { data: Data }) {
   const [busy, setBusy] = useState(false);
   const setNumber = useMutation(api.candidates.setNumber);
   const numberTheRest = useMutation(api.candidates.numberTheRest);
+  const roomId = useRoomId();
   const list = data?.list ?? [];
   const missing = list.filter((c) => c.number === undefined).length;
   const codes = list.map(codeOf).filter(Boolean);
@@ -620,7 +624,7 @@ function NumbersPanel({ data }: { data: Data }) {
       {clash && <ErrorNote>Two candidates are {clash}.</ErrorNote>}
       {open && missing > 0 && (
         <div>
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(numberTheRest({}))}>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(numberTheRest({ room: roomId }))}>
             {busy ? <Loader2 className="animate-spin" /> : <ListOrdered />} Number the rest in order
           </Button>
           <p className="mt-1.5 text-xs text-gray-600">Uses the order they were added to the website.</p>

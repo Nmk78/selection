@@ -34,7 +34,6 @@
     "votingOpenNow": "မဲပေးနိုင်ပါပြီ!",
     "castYourVotes": "မိမိနှစ်သက်ရာ Candidate ကို မဲပေးရွေးချယ်ပါ",
     "resultsAvailableNow": "ရလဒ်များ ထွက်ပေါ်လာပါပြီ!",
-    "discoverChampions": "PU Selection ၏ Winner များကို ကြည့်ရှုပါ",
     "viewWinners": "Winner များကို ကြည့်မယ်",
     "statusVoting": "မဲပေးချိန် ဖွင့်ထားသည်",
     "statusJudge": "ဒိုင်လူကြီးများ နောက်ဆုံးအဆင့်ဝင်များကို အမှတ်ပေးနေသည်",
@@ -54,6 +53,12 @@
     "finalistsOutDesc": "အောက်ပါကတ်များတွင် 👑 ကို ရှာကြည့်ပါ။",
     "filterMale": "ကျား",
     "filterFemale": "မ",
+    "faculties": {
+      "choose": "ဌာန ရွေးရန်",
+      "noResults": "ရလဒ် မထွက်သေးပါ",
+      "noResultsDesc": "ရလဒ်ထွက်သည်နှင့် အနိုင်ရသူများကို ဤနေရာတွင် ကြေညာပါမည်။",
+      "pastYears": "ယခင်နှစ်များ"
+    },
     "hero": {
       "progress": "ပွဲစဉ် အဆင့်များ",
       "stepCandidates": "Candidate များ",
@@ -86,7 +91,7 @@
       },
       "result": {
         "label": "ရလဒ် ထွက်ပြီ",
-        "title": "ဆုရှင်များ ထွက်ပေါ်လာပါပြီ"
+        "title": "အနိုင်ရသူများကို ကြည့်ရှုပါ"
       }
     }
   },
@@ -116,6 +121,8 @@
     "usingTabKey": "စစ်ဆေးထားသော key ဖြင့် မဲပေးမည်",
     "useDifferentKey": "အခြား key သုံးမည်",
     "changeSavedKey": "သိမ်းထားသော key ကို Check စာမျက်နှာတွင် ပြောင်းနိုင်သည်။",
+    "otherEventTitle": "ဤ key သည် အခြားဌာနအတွက် ဖြစ်ပါသည်",
+    "otherEventDesc": "Key ပေးခဲ့သော ဌာန၏ Candidate များကိုသာ မဲပေးနိုင်ပါသည်။ သင့် key ကို အသုံးမပြုရသေးပါ။",
     "busyTitle": "ယခု ကြိုးစားသူ များလွန်းနေပါသည်",
     "busyDesc": "တစ်မိနစ်အကြာတွင် ထပ်ကြိုးစားပါ။ သင့်မဲ မရောက်ရှိသေးပါ။",
     "openPhoto": "ဓာတ်ပုံကို အပြည့်ကြည့်ရန်",

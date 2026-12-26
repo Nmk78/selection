@@ -1,11 +1,14 @@
 "use client";
 
 import CandidateDetailsComponent from "@/components/CandidateDetails";
+import type { Id } from "@/convex/_generated/dataModel";
+import { EventProvider } from "@/lib/event";
 import { jsonLd as toJsonLd } from "@/lib/jsonLd";
 
 
 interface Candidate {
   _id: string;
+  roomId: Id<"metadata">;
   name: string;
   major: string;
   age: number;
@@ -19,7 +22,7 @@ interface Candidate {
   slug?: string;
 }
 
-export default function CandidatePageClient({ candidate }: { candidate: Candidate }) {
+export default function CandidatePageClient({ candidate, base = "" }: { candidate: Candidate; base?: string }) {
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
   const slug = candidate.slug || "";
 
@@ -35,11 +38,11 @@ export default function CandidatePageClient({ candidate }: { candidate: Candidat
       "@type": "Organization",
       name: "PU Selection",
     },
-    url: `${baseUrl}/candidate/${slug}`,
+    url: `${baseUrl}${base || "/candidate"}/${slug}`,
   };
 
   return (
-    <>
+    <EventProvider room={candidate.roomId} base={base}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLd) }}
@@ -57,7 +60,7 @@ export default function CandidatePageClient({ candidate }: { candidate: Candidat
         carouselImages={candidate.carouselImages}
         profileImage={candidate.profileImage}
       />
-    </>
+    </EventProvider>
   );
 }
 

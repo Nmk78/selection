@@ -2,6 +2,7 @@
 
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { useEventRoom, useRoomArg } from "@/lib/event";
 import { cn } from "@/lib/utils";
 import { finalistsAnnounced, finalistsDecided, isStudentVoting, resultsOut } from "@/convex/rounds";
 import TieWarning from "./TieWarning";
@@ -39,8 +40,8 @@ const TITLES = {
 // applies the event's rule). Finalists are marked; in the results round the
 // top two get their titles.
 export default function CurrentResults({ visible }: CurrentResultsProps) {
-  const candidates = useQuery(api.candidates.getWithStats);
-  const room = useQuery(api.metadata.getActive);
+  const candidates = useQuery(api.candidates.getWithStats, useRoomArg());
+  const room = useEventRoom();
   const published = resultsOut(room?.round);
   // Finalists are only real once First vote closes; before that the panel shows
   // at most a "top N so far" line, and judge scores only once judging is announced.

@@ -51,7 +51,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const candidates = await getAllCandidates();
 
     const candidateEntries: MetadataRoute.Sitemap = candidates.map((c) => ({
-      url: `${baseUrl}/candidate/${c.slug}`,
+      url: `${baseUrl}${c.path}`,
       lastModified: now,
       changeFrequency: "weekly",
       priority: 0.7,

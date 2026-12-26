@@ -64,6 +64,7 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         name: typeof args.profile?.name === "string" ? args.profile.name : undefined,
         image: typeof args.profile?.image === "string" ? args.profile.image : undefined,
         role: invite.role ?? "user",
+        facultyIds: invite.facultyIds,
       });
 
       // Mark invite as used

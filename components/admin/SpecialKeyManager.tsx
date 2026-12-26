@@ -6,6 +6,7 @@ import { useLocale } from "next-intl";
 import { QRCodeSVG } from "qrcode.react";
 import { CheckCircle2, Copy, Eye, EyeOff, Key, Loader2, Printer, QrCode } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useRoomId } from "@/lib/event";
 import { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,10 +44,8 @@ async function copyText(text: string, what: string) {
 // Judge codes ("special keys") for the live event. Each code has a QR card the
 // organiser can hand to a judge, who scans it instead of typing the code.
 export default function SpecialKeyManager({
-  userId,
   eventTitle,
 }: {
-  userId: Id<"users">;
   eventTitle?: string;
 }) {
   const [specialKey, setSpecialKey] = useState("");
@@ -59,6 +58,7 @@ export default function SpecialKeyManager({
   const [codesVisible, setCodesVisible] = useState(false);
 
   const { loading, codes, error: loadError } = useJudgeCodes();
+  const roomId = useRoomId();
   const addSpecialKey = useMutation(api.secretKeys.addSpecialKey);
   const linkFor = useJudgeLink();
   const ask = useAskPasscode();
@@ -78,7 +78,7 @@ export default function SpecialKeyManager({
     }
     setAdding(true);
     try {
-      const added = await addSpecialKey(value ? { userId, specialSecretKey: value } : { userId });
+      const added = await addSpecialKey({ room: roomId, ...(value && { specialSecretKey: value }) });
       setSpecialKey("");
       toast({ title: "Judge code added", description: codesVisible ? added?.specialSecretKey : "Show codes to see it." });
     } catch (err) {

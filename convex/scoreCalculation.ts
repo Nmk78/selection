@@ -99,6 +99,16 @@ type RoomLike = {
   femaleForSecondRound: number;
   // Fixed when First vote closes (convex/metadata.ts). Missing = work it out live.
   finalistIds?: Id<"candidates">[];
+  // Kept when the event froze (convex/freeze.ts), best first
+  finalScores?: FinalScore[];
+};
+
+export type FinalScore = {
+  candidateId: Id<"candidates">;
+  totalVotes: number;
+  totalRating: number;
+  combinedScore: number;
+  isFinalist: boolean;
 };
 
 type VoteLike = {
@@ -166,6 +176,25 @@ export function finalistsFor<
 export function scoreRoom<
   T extends { _id: Id<"candidates">; gender: "male" | "female" }
 >(room: RoomLike | null, candidates: T[], votes: VoteLike[]) {
+  // A frozen event shows the scores it froze with, whatever the votes table says now
+  if (room?.finalScores) {
+    const kept = new Map(room.finalScores.map((s, rank) => [s.candidateId, { ...s, rank }]));
+    const last = room.finalScores.length;
+    return candidates
+      .map((c) => {
+        const s = kept.get(c._id);
+        return {
+          ...c,
+          totalVotes: s?.totalVotes ?? 0,
+          totalRating: s?.totalRating ?? 0,
+          combinedScore: s?.combinedScore ?? 0,
+          isFinalist: s?.isFinalist ?? false,
+          rank: s?.rank ?? last,
+        };
+      })
+      .sort((a, b) => a.rank - b.rank);
+  }
+
   const scored = calculateCandidateScores(candidates, votes);
   const rule = scoringRuleOf(room);
 

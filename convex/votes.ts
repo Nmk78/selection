@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { canSeeScores, findJudgeKey, getJudgeShortlist } from "./authz";
+import { canSeeScores, findLiveJudgeKey, getJudgeShortlist, getLiveRooms } from "./authz";
 import { isJudging, isStudentVoting } from "./rounds";
 import { normalizeKey, takeTurn } from "./rateLimit";
 
@@ -50,18 +50,19 @@ export const voteForCandidate = mutation({
     secretKey: v.string(),
   },
   handler: async (ctx, args) => {
-    // Get active room
-    const currentRoom = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
-
-    if (!currentRoom) {
+    // The candidate says which event this vote is in
+    const live = await getLiveRooms(ctx);
+    if (live.length === 0) {
       return { success: false, message: "No active room!" };
+    }
+    const candidate = await ctx.db.get(args.candidateId);
+    const currentRoom = candidate && live.find((r) => r._id === candidate.roomId);
+    if (!candidate || !currentRoom) {
+      return { success: false, message: "Invalid candidate." };
     }
 
     // Students vote only while First vote is open
-    if (!isStudentVoting(currentRoom.round)) {
+    if (!isStudentVoting(currentRoom.round) || currentRoom.frozen) {
       return { success: false, message: "Voting is not currently open." };
     }
 
@@ -72,7 +73,7 @@ export const voteForCandidate = mutation({
 
     // Busy is decided before the lookup, so it says nothing about this key.
     // Wrong keys count against the same limit as on the check page.
-    const turn = await takeTurn(ctx, "voterKeys");
+    const turn = await takeTurn(ctx, "voterKeys", Date.now(), live.length);
     if (turn.busy) {
       return {
         success: false,
@@ -91,14 +92,16 @@ export const voteForCandidate = mutation({
       .first();
 
     if (!secretKeyRecord) {
+      // A real key, but from another faculty's slip: say so, it isn't a guess
+      const elsewhere = await ctx.db
+        .query("secretKeys")
+        .withIndex("by_secretKey", (q) => q.eq("secretKey", normalizedKey))
+        .collect();
+      if (live.some((r) => elsewhere.some((k) => k.roomId === r._id))) {
+        return { success: false, status: "otherEvent" as const, message: "This key is for another faculty's event." };
+      }
       await turn.miss();
       return { success: false, message: "Invalid secret key." };
-    }
-
-    // The candidate must be in this event
-    const candidate = await ctx.db.get(args.candidateId);
-    if (!candidate || candidate.roomId !== currentRoom._id) {
-      return { success: false, message: "Invalid candidate." };
     }
 
     const { gender } = candidate;
@@ -173,22 +176,19 @@ export const addRatings = mutation({
     secretKey: v.string(),
   },
   handler: async (ctx, args) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
-
-    if (!activeMetadata) {
+    const live = await getLiveRooms(ctx);
+    if (live.length === 0) {
       return { success: false, message: "No active room!" };
     }
 
-    // Judges rate only while Second vote is open
-    if (!isJudging(activeMetadata.round)) {
+    // Judges rate only while Second vote is open; the code says in which event
+    const open = live.filter((r) => isJudging(r.round) && !r.frozen);
+    if (open.length === 0) {
       return { success: false, message: "Judging is not currently open." };
     }
 
     // Wrong codes count against the judge-code limit, as on the judge page
-    const turn = await takeTurn(ctx, "judgeCodes");
+    const turn = await takeTurn(ctx, "judgeCodes", Date.now(), open.length);
     if (turn.busy) {
       return {
         success: false,
@@ -199,13 +199,14 @@ export const addRatings = mutation({
     }
 
     // Find special secret key (case-insensitive: some older codes were stored capitalised)
-    const secretKeyRecord = await findJudgeKey(ctx, activeMetadata._id, args.secretKey);
+    const found = await findLiveJudgeKey(ctx, open, args.secretKey);
 
-    if (!secretKeyRecord) {
+    if (!found) {
       await turn.miss();
       return { success: false, message: "Invalid key." };
     }
 
+    const { room: activeMetadata, record: secretKeyRecord } = found;
     if (secretKeyRecord.used) {
       return { success: false, message: "This key was already used." };
     }

@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api";
 import { adoptAgenda, isHostHere, moveSlide, readMyVideo, saysHostHere, updateAgenda, useAgenda } from "@/lib/agenda";
 import { noteSent, plainClient, useAskServer, useServerAgenda } from "@/lib/agendaServer";
 import { isBehind, joinShared, liveOf, planOf } from "@/lib/agendaShare";
+import { useRoomId } from "@/lib/event";
 import { isLarge, peopleOf, useAgendaCandidates } from "./useAgendaCandidates";
 
 /**
@@ -56,6 +57,7 @@ export function AgendaHost() {
   const { plan, live, sentAt } = useServerAgenda();
   useAskServer(true);
   const save = useSave();
+  const room = useRoomId();
   const busy = useRef(false);
   const sentPlan = useRef<string | null>(null);
   const [turn, setTurn] = useState(0);
@@ -77,10 +79,10 @@ export function AgendaHost() {
     const timer = setTimeout(
       () => {
         busy.current = true;
-        save({ live: liveOf(agenda), ...(newPlan && { plan: mine }) })
+        save({ room, live: liveOf(agenda), ...(newPlan && { plan: mine }) })
           .then(({ ok }) => {
             if (ok && newPlan) sentPlan.current = mine;
-            noteSent(agenda.at);
+            noteSent(agenda.at, room);
           })
           .catch(() => new Promise((r) => setTimeout(r, 3000)))
           .finally(() => {
@@ -91,7 +93,7 @@ export function AgendaHost() {
       newPlan && live && live.pos.id === agenda.pos.id && live.pos.phase === agenda.pos.phase ? 500 : 0
     );
     return () => clearTimeout(timer);
-  }, [agenda, plan, live, sentAt, save, turn]);
+  }, [agenda, plan, live, sentAt, save, turn, room]);
 
   // Selection rounds: the next candidate after their seconds are up
   const data = useAgendaCandidates();

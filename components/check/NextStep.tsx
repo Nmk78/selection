@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/routing";
+import { useEventPaths } from "@/lib/event";
 import { cn } from "@/lib/utils";
 import { isStudentVoting, resultsOut, type StoredRound } from "@/convex/rounds";
 import ClosedVoteButton from "@/components/candidate/ClosedVoteButton";
@@ -50,6 +51,7 @@ export default function NextStep({
   const tc = useTranslations("common");
   const my = useLocale() === "my";
   const reduce = useReducedMotion();
+  const paths = useEventPaths();
 
   const maleLeft = !maleUsed;
   const femaleLeft = !femaleUsed;
@@ -76,7 +78,7 @@ export default function NextStep({
       {left === 0 ? (
         resultsOut(round) ? (
           <Link
-            href="/results"
+            href={paths.results}
             className="group flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-candidate-male-600 px-5 text-base font-semibold text-white transition-colors hover:bg-candidate-male-700 focus-visible:outline-offset-4"
           >
             {t("seeResults")}
@@ -90,7 +92,7 @@ export default function NextStep({
       ) : (
         <div className="space-y-2.5">
           <Link
-            href={only ? `/?filter=${only}` : "/"}
+            href={only ? `${paths.home}?filter=${only}` : paths.home}
             className={cn(
               "group relative flex h-14 w-full items-center justify-center gap-2 overflow-hidden rounded-2xl px-5 text-base font-semibold text-white",
               "shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.15),0_10px_24px_-10px_rgb(15_30_80/0.5)]",

@@ -1,8 +1,10 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { api } from "@/convex/_generated/api";
+import FacultyTabs from "@/components/site/FacultyTabs";
+import { EventProvider, type LiveEvent, eventBase, facultyPath, useEventPaths, useEventRoom, useRoomArg } from "@/lib/event";
 import { Link } from "@/i18n/routing";
 import Confetti from "@/components/Confetti";
 import Container from "@/components/site/Container";
@@ -38,15 +40,18 @@ function WinnerTile({
   gender,
   big,
   priority,
+  as: Name = "h2",
 }: {
   w: Winner;
   title: string;
   gender: "male" | "female";
   big?: boolean;
   priority?: boolean;
+  as?: "h2" | "h3";
 }) {
+  const paths = useEventPaths();
   return (
-    <Link href={`/candidate/${w.slug || w.id}`} className="group block">
+    <Link href={paths.candidate(w.slug || w.id)} className="group block">
       <Photo
         src={w.profileImage}
         name={w.name}
@@ -59,29 +64,82 @@ function WinnerTile({
         <GenderMark gender={gender} />
         {title}
       </p>
-      <h2
+      <Name
         className={cn(
           "mt-0.5 font-semibold leading-tight tracking-tight text-gray-900 group-hover:underline group-hover:underline-offset-4",
           big ? "text-2xl md:text-[32px]" : "text-[17px]"
         )}
       >
         {w.name}
-      </h2>
+      </Name>
       {w.major && <p className={cn("text-gray-500", big ? "mt-1" : "text-[13px]")}>{w.major}</p>}
     </Link>
   );
 }
 
+/** /results: the winners, or a section for each faculty whose results are out */
 export default function ResultsContent({ initial }: { initial?: ResultsInitial }) {
+  const live = useQuery(api.metadata.getLive) ?? initial?.live;
+  if (live && live.length > 1) return <AllResults live={live} initial={initial} />;
+  return <EventResults initial={initial} />;
+}
+
+// The winners of every faculty whose results are out, one after another
+function AllResults({ live, initial }: { live: LiveEvent[]; initial?: ResultsInitial }) {
+  const t = useTranslations("results");
+  const th = useTranslations("home");
+  const my = useLocale() === "my";
+  const all = useQuery(api.faculties.overview) ?? initial?.overview;
+  const out = all?.filter((s) => s.winners.length > 0);
+  return (
+    <>
+      <FacultyTabs live={live} results />
+      <Container className="pb-20">
+        <PageHeader title={t("title")} />
+        {out?.length === 0 && <EmptyState className="mt-8" title={th("faculties.noResults")} description={th("faculties.noResultsDesc")} />}
+        {out?.map((s) => (
+          <EventProvider key={s.room._id} room={s.room._id} base={facultyPath(s.faculty.slug)}>
+            <section aria-labelledby={`winners-${s.faculty.slug}`} className="border-b border-gray-200 py-8 last:border-b-0 md:py-10">
+              <h2 id={`winners-${s.faculty.slug}`} className="text-2xl font-semibold tracking-tight text-gray-900 md:text-[32px]">
+                {(my && s.faculty.nameMy) || s.faculty.name}
+              </h2>
+              <p className="mt-1 text-gray-500">{s.room.title}</p>
+              <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-4 md:gap-x-6">
+                {s.winners.map((w) => (
+                  <WinnerTile key={w.place} w={{ ...w, id: w.slug }} title={t(w.place)} gender={w.place === "king" || w.place === "prince" ? "male" : "female"} as="h3" />
+                ))}
+              </div>
+            </section>
+          </EventProvider>
+        ))}
+      </Container>
+    </>
+  );
+}
+
+/** /f/fce/results */
+export function FacultyResults({ faculty, initial }: { faculty: { _id: string; slug: string }; initial?: ResultsInitial }) {
+  const live = useQuery(api.metadata.getLive) ?? initial?.live;
+  const mine = live?.find((r) => r.faculty?._id === faculty._id);
+  const room = live === undefined ? null : (mine?._id ?? null);
+  return (
+    <EventProvider room={room} base={live && eventBase(mine, live) ? facultyPath(faculty.slug) : ""}>
+      <FacultyTabs live={live} current={faculty._id} results />
+      <EventResults key={room} initial={initial} />
+    </EventProvider>
+  );
+}
+
+function EventResults({ initial }: { initial?: ResultsInitial }) {
   const t = useTranslations("results");
   // The live answer once it arrives (null: no event); until then what came with the page
-  const live = useQuery(api.metadata.getActive);
+  const live = useEventRoom();
   const metadata = live === undefined ? initial?.room : live;
-  const top = useQuery(api.candidates.getTopCandidates) ?? initial?.top;
+  const top = useQuery(api.candidates.getTopCandidates, useRoomArg()) ?? initial?.top;
 
   const header = <PageHeader title={t("title")} description={metadata?.title ?? t("subtitle")} />;
 
-  if (metadata === undefined || top === undefined) {
+  if (metadata === undefined || (metadata && top === undefined)) {
     return (
       <Container className="pb-16">
         {header}
@@ -92,7 +150,7 @@ export default function ResultsContent({ initial }: { initial?: ResultsInitial }
     );
   }
 
-  if (!metadata || !resultsOut(metadata.round)) {
+  if (!metadata || !top || !resultsOut(metadata.round)) {
     // Finalists are never listed here, before or after the winners are out
     return (
       <Container className="pb-20">

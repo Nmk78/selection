@@ -11,7 +11,7 @@ import OverviewSection from "@/components/admin/OverviewSection";
 
 const show = (round: string) => {
   answers["metadata.getActive"] = { _id: "r", _creationTime: Date.now(), title: "T", round, active: true, maleForSecondRound: 5, femaleForSecondRound: 5 };
-  render(<OverviewSection goTo={() => {}} onCreateEvent={() => {}} resultsVisible={false} setResultsVisible={() => {}} />);
+  render(<OverviewSection isOwner goTo={() => {}} onCreateEvent={() => {}} resultsVisible={false} setResultsVisible={() => {}} />);
 };
 beforeEach(() => {
   answers["secretKeys.getAllSpecial"] = { success: true, data: Array.from({ length: 40 }, (_, i) => `c${i}`), submitted: 10 };

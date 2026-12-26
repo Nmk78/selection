@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useLocale, useTranslations } from "next-intl";
 import { api } from "@/convex/_generated/api";
+import { EventProvider, eventBase } from "@/lib/event";
 import { track } from "@/lib/analytics";
 import { useRouter } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
@@ -74,7 +75,8 @@ function CheckInner() {
   // valid, in this tab's sessionStorage), never in the URL.
   const urlKey = (useSearchParams().get("key") ?? "").trim();
   const [keyParam, setKeyParam] = useState(urlKey);
-  const room = useQuery(api.metadata.getActive);
+  // The key says which event it's for; until one is found, any live event will do
+  const live = useQuery(api.metadata.getLive);
   const checkKey = useMutation(api.secretKeys.check);
 
   useEffect(() => {
@@ -97,7 +99,7 @@ function CheckInner() {
   // here when the key changes, when the live event changes, or when asked again
   const [result, setResult] = useState<{ key: string; res: CheckResult } | null>(null);
   const [again, setAgain] = useState(0);
-  const roomId = room === undefined ? undefined : (room?._id ?? null);
+  const roomId = live === undefined ? undefined : live.map((r) => r._id).join();
   useEffect(() => {
     // Wait for the room, so one key is sent once
     if (!keyParam || roomId === undefined) return;
@@ -139,6 +141,8 @@ function CheckInner() {
               : "notOpen";
   const isValid = state === "valid" ? true : state === "invalid" ? false : undefined;
   const valid = status?.status === "valid" ? status : null;
+  const event = valid ? live?.find((r) => r._id === valid.roomId) : undefined;
+  const room = live === undefined ? undefined : (event ?? null);
 
   // Every valid key is kept for this tab, so the vote box is filled in
   useEffect(() => {
@@ -314,6 +318,10 @@ function CheckInner() {
 
           {state === "valid" && (
             <div className="mt-6">
+              <EventProvider room={event?._id} base={live ? eventBase(event, live) : ""}>
+              {live && live.length > 1 && event && (
+                <p className="mb-1 px-1 text-sm font-semibold text-candidate-male-700">{event.title}</p>
+              )}
               <NextStep
                 key={keyParam}
                 maleUsed={maleUsed}
@@ -324,6 +332,7 @@ function CheckInner() {
                 asking={saveMode === "ask" || saveMode === "replace"}
                 onCheckAnother={checkAnother}
               />
+              </EventProvider>
             </div>
           )}
         </div>

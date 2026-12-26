@@ -1,6 +1,7 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { findJudgeKey, getActiveRoom, getAdminUserId, requireAdmin } from "./authz";
+import { findLiveJudgeKey, getActor, getLiveRooms, managedRoom, requireManagedRoom } from "./authz";
+import { log } from "./activity";
 import { normalizeKey, takeTurn } from "./rateLimit";
 import { ROUNDS, normalizeRound } from "./rounds";
 
@@ -36,15 +37,14 @@ export const JUDGE_CODE_MAX = 5;
 
 // Get all secret keys for active room
 export const getAll = query({
-  args: {},
-  handler: async (ctx) => {
-    if (!(await getAdminUserId(ctx))) {
-      return { success: false, data: [], message: "Admins only." };
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    // A key is a vote, so only the owner can read them back. Other admins get
+    // each batch once, from generateAndInsert, to print.
+    if (!(await getActor(ctx))?.isOwner) {
+      return { success: false, data: [], message: "Only the owner can see keys again after they are made." };
     }
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+    const activeMetadata = await managedRoom(ctx, args.room);
 
     if (!activeMetadata) {
       return { success: false, data: [], message: "No active room!" };
@@ -64,15 +64,9 @@ export const getAll = query({
 
 // Get all secret keys with usage statistics
 export const getAllWithUsage = query({
-  args: {},
-  handler: async (ctx) => {
-    if (!(await getAdminUserId(ctx))) {
-      return { success: false, data: [], message: "Admins only." };
-    }
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const activeMetadata = await managedRoom(ctx, args.room);
 
     if (!activeMetadata) {
       return { success: false, data: [], message: "No active room!" };
@@ -83,11 +77,13 @@ export const getAllWithUsage = query({
       .withIndex("by_roomId", (q) => q.eq("roomId", activeMetadata._id))
       .collect();
 
+    const isOwner = !!(await getActor(ctx))?.isOwner;
     return {
       success: true,
       data: secretKeys.map((k) => ({
         _id: k._id,
-        secretKey: k.secretKey,
+        // Empty for faculty admins (see getAll)
+        secretKey: isOwner ? k.secretKey : "",
         firstRoundMale: k.firstRoundMale,
         firstRoundFemale: k.firstRoundFemale,
         secondRoundMale: k.secondRoundMale,
@@ -104,28 +100,32 @@ export const getAllWithUsage = query({
 export const check = mutation({
   args: { key: v.string() },
   handler: async (ctx, args) => {
-    const room = await getActiveRoom(ctx);
-    if (!room) return { status: "noRoom" as const };
+    const live = await getLiveRooms(ctx);
+    if (live.length === 0) return { status: "noRoom" as const };
 
     const key = normalizeKey(args.key);
     if (!key) return { status: "notFound" as const };
 
     // Busy is decided before the lookup, so it says nothing about this key
-    const turn = await takeTurn(ctx, "voterKeys");
+    const turn = await takeTurn(ctx, "voterKeys", Date.now(), live.length);
     if (turn.busy) return { status: "busy" as const, retryAfterMs: turn.retryAfterMs };
 
-    const record = await ctx.db
+    // The key says which event. New keys are unique across events (generateAndInsert).
+    const matches = await ctx.db
       .query("secretKeys")
-      .withIndex("by_secretKey_roomId", (q) => q.eq("secretKey", key).eq("roomId", room._id))
-      .first();
+      .withIndex("by_secretKey", (q) => q.eq("secretKey", key))
+      .collect();
+    const room = live.find((r) => matches.some((m) => m.roomId === r._id));
+    const record = matches.find((m) => m.roomId === room?._id);
 
-    if (!record) {
+    if (!room || !record) {
       await turn.miss();
       return { status: "notFound" as const };
     }
 
     return {
       status: "valid" as const,
+      roomId: room._id,
       maleVoteFirstRound: record.firstRoundMale,
       femaleVoteFirstRound: record.firstRoundFemale,
     };
@@ -137,62 +137,54 @@ export const check = mutation({
 // characters.
 export const addSpecialKey = mutation({
   args: {
+    room: v.optional(v.id("metadata")),
     // Ignored: the signed-in admin is recorded instead. Kept so older clients still work.
     userId: v.optional(v.id("users")),
     specialSecretKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const adminId = await requireAdmin(ctx);
-    const activeMetadata = await getActiveRoom(ctx);
-
-    if (!activeMetadata) {
-      throw new Error("No active room!");
-    }
+    const { actor, room: activeMetadata } = await requireManagedRoom(ctx, args.room);
+    const live = await getLiveRooms(ctx);
 
     let code: string;
     if (args.specialSecretKey !== undefined && normalizeKey(args.specialSecretKey) !== "") {
       code = normalizeKey(args.specialSecretKey);
       if (code.length < JUDGE_CODE_MIN || code.length > JUDGE_CODE_MAX) {
-        throw new Error(`A judge code must be ${JUDGE_CODE_MIN} to ${JUDGE_CODE_MAX} characters. Leave it empty to get a random one.`);
+        throw new ConvexError(`A judge code must be ${JUDGE_CODE_MIN} to ${JUDGE_CODE_MAX} characters. Leave it empty to get a random one.`);
       }
       // Case-insensitive, to catch older capitalised codes
-      if (await findJudgeKey(ctx, activeMetadata._id, code)) {
-        throw new Error("This judge code already exists");
+      if (await findLiveJudgeKey(ctx, live, code)) {
+        throw new ConvexError("This judge code is already in use. Choose another.");
       }
     } else {
       let attempts = 0;
       let taken = true;
       do {
         code = randomCode(JUDGE_CODE_MAX);
-        taken = !!(await findJudgeKey(ctx, activeMetadata._id, code));
+        taken = !!(await findLiveJudgeKey(ctx, live, code));
         attempts++;
       } while (taken && attempts < 10);
-      if (taken) throw new Error("Couldn't make a new judge code. Try again.");
+      if (taken) throw new ConvexError("Couldn't make a new judge code. Try again.");
     }
 
     const id = await ctx.db.insert("specialSecretKeys", {
-      adminId,
+      adminId: actor.userId,
       roomId: activeMetadata._id,
       specialSecretKey: code,
       used: false,
       ratings: [],
     });
 
+    await log(ctx, actor, "Made a judge code", { roomId: activeMetadata._id });
     return await ctx.db.get(id);
   },
 });
 
 // Get all special secret keys for active room
 export const getAllSpecial = query({
-  args: {},
-  handler: async (ctx) => {
-    if (!(await getAdminUserId(ctx))) {
-      return { success: false, data: [], message: "Admins only." };
-    }
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const activeMetadata = await managedRoom(ctx, args.room);
 
     if (!activeMetadata) {
       return { success: false, data: [], message: "No active room!" };
@@ -218,47 +210,49 @@ export const getAllSpecial = query({
 export const checkJudgeCode = mutation({
   args: { code: v.string() },
   handler: async (ctx, args) => {
-    const room = await getActiveRoom(ctx);
-    if (!room) return { status: "noRoom" as const };
+    const live = await getLiveRooms(ctx);
+    if (live.length === 0) return { status: "noRoom" as const };
 
-    const at = ROUNDS.indexOf(normalizeRound(room.round));
-    if (at < ROUNDS.indexOf("secondPreview")) return { status: "notOpen" as const };
-    if (at > ROUNDS.indexOf("second")) return { status: "closed" as const };
+    // Codes are looked up only while judging is near or open somewhere. If it
+    // isn't, say when, the same for every code.
+    const at = (r: (typeof live)[number]) => ROUNDS.indexOf(normalizeRound(r.round));
+    const open = live.filter((r) => at(r) >= ROUNDS.indexOf("secondPreview") && at(r) <= ROUNDS.indexOf("second"));
+    if (open.length === 0) {
+      const waiting = live.some((r) => at(r) < ROUNDS.indexOf("secondPreview"));
+      return { status: waiting ? ("notOpen" as const) : ("closed" as const) };
+    }
 
     const code = normalizeKey(args.code);
     if (!code) return { status: "notFound" as const };
 
-    const turn = await takeTurn(ctx, "judgeCodes");
+    const turn = await takeTurn(ctx, "judgeCodes", Date.now(), open.length);
     if (turn.busy) return { status: "busy" as const, retryAfterMs: turn.retryAfterMs };
 
-    const record = await findJudgeKey(ctx, room._id, code);
-    if (!record) {
+    const found = await findLiveJudgeKey(ctx, live, code);
+    if (!found) {
       await turn.miss();
       return { status: "notFound" as const };
     }
-    if (record.used) return { status: "used" as const };
-    return { status: "valid" as const };
+    // Another faculty is judging, but this judge's event isn't
+    if (!open.includes(found.room)) {
+      const early = at(found.room) < ROUNDS.indexOf("secondPreview");
+      return { status: early ? ("notOpen" as const) : ("closed" as const), roomId: found.room._id };
+    }
+    if (found.record.used) return { status: "used" as const };
+    return { status: "valid" as const, roomId: found.room._id };
   },
 });
 
 // Generate and insert a given amount of unique secret keys
 export const generateAndInsert = mutation({
   args: {
+    room: v.optional(v.id("metadata")),
     amount: v.number(),
   },
   handler: async (ctx, args) => {
-    const adminId = await requireAdmin(ctx);
+    const { actor, room: activeMetadata } = await requireManagedRoom(ctx, args.room);
     if (!Number.isInteger(args.amount) || args.amount <= 0 || args.amount > 1000) {
-      throw new Error("Amount must be between 1 and 1000");
-    }
-
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
-
-    if (!activeMetadata) {
-      throw new Error("No active room!");
+      throw new ConvexError("Amount must be between 1 and 1000");
     }
 
     // Get all existing secret keys for this room to check uniqueness
@@ -289,27 +283,26 @@ export const generateAndInsert = mutation({
     }
 
     if (generatedKeys.length < args.amount) {
-      throw new Error(
+      throw new ConvexError(
         `Failed to generate ${args.amount} unique keys. Generated ${generatedKeys.length} keys after ${attempts} attempts.`
       );
     }
 
     // Insert the generated keys
     let insertedCount = 0;
+    const insertedKeys: string[] = [];
     for (const key of generatedKeys) {
       const normalizedKey = normalizeKey(key);
 
-      // Double-check uniqueness before inserting
+      // Unique across every event, so a key alone says which event it is for
       const existing = await ctx.db
         .query("secretKeys")
-        .withIndex("by_secretKey_roomId", (q) =>
-          q.eq("secretKey", normalizedKey).eq("roomId", activeMetadata._id)
-        )
+        .withIndex("by_secretKey", (q) => q.eq("secretKey", normalizedKey))
         .first();
 
       if (!existing) {
         await ctx.db.insert("secretKeys", {
-          adminId,
+          adminId: actor.userId,
           roomId: activeMetadata._id,
           secretKey: normalizedKey,
           firstRoundMale: false,
@@ -317,16 +310,34 @@ export const generateAndInsert = mutation({
           secondRoundMale: false,
           secondRoundFemale: false,
         });
+        insertedKeys.push(key);
         insertedCount++;
       }
     }
 
+    await log(ctx, actor, "Made voting keys", { roomId: activeMetadata._id, detail: `${insertedCount} keys` });
     return {
       success: true,
       message: `Generated and inserted ${insertedCount} unique secret keys.`,
       keysGenerated: generatedKeys.length,
       keysInserted: insertedCount,
-      keys: generatedKeys,
+      // The only time a faculty admin sees them
+      keys: insertedKeys,
     };
+  },
+});
+
+/** One whole key, for an admin helping a student whose key doesn't work. Never a list. */
+export const lookup = query({
+  args: { room: v.optional(v.id("metadata")), key: v.string() },
+  handler: async (ctx, args) => {
+    const room = await managedRoom(ctx, args.room);
+    const key = normalizeKey(args.key);
+    if (!room || !key) return [];
+    const k = await ctx.db
+      .query("secretKeys")
+      .withIndex("by_secretKey_roomId", (q) => q.eq("secretKey", key).eq("roomId", room._id))
+      .first();
+    return k ? [{ _id: k._id, secretKey: k.secretKey, firstRoundMale: k.firstRoundMale, firstRoundFemale: k.firstRoundFemale }] : [];
   },
 });

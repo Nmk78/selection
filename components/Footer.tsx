@@ -34,14 +34,14 @@ const linkBase =
 export default function Footer() {
   const t = useTranslations("footer");
   const pathname = usePathname();
-  const round = useQuery(api.metadata.getActive)?.round;
+  const live = useQuery(api.metadata.getLive) ?? [];
 
   const siteLinks = [
     { href: "/", label: t("home") },
     { href: "/check", label: t("checkKey") },
     { href: "/policy", label: t("policy") },
     // Like the nav, Results only leads somewhere once they are published
-    ...(resultsOut(round) ? [{ href: "/results", label: t("results") }] : []),
+    ...(live.some((r) => resultsOut(r.round)) ? [{ href: "/results", label: t("results") }] : []),
   ];
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 

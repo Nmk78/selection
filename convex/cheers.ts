@@ -1,8 +1,9 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
-import { requireAdmin, getAdminUserId } from "./authz";
+import { getActiveRoom, getActor, requireOwner } from "./authz";
+import { log } from "./activity";
 
 export const REACTION_KINDS = ["heart", "clap", "crown", "fire", "love"] as const;
 export type ReactionKind = (typeof REACTION_KINDS)[number];
@@ -280,12 +281,9 @@ export const listForCandidate = query({
 
 // Reaction totals for every candidate in the live event (home page)
 export const roomTotals = query({
-  args: {},
-  handler: async (ctx) => {
-    const room = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const room = await getActiveRoom(ctx, args.room);
     if (!room) return {};
     const rows = await ctx.db
       .query("reactionTotals")
@@ -303,13 +301,10 @@ export const roomTotals = query({
 // Kinds with no reactions are left out. Cheers sent with a preset that an admin
 // turned off or removed aren't counted (same as the candidate page).
 export const roomBreakdown = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
     const out: Record<string, { reactions: Partial<Record<ReactionKind, number>>; cheers: number }> = {};
-    const room = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
+    const room = await getActiveRoom(ctx, args.room);
     if (!room) return out;
 
     const candidates = await ctx.db
@@ -353,15 +348,15 @@ export const roomBreakdown = query({
 const MAX_PRESET_LENGTH = 80;
 function cleanText(text: string) {
   const t = text.trim().replace(/\s+/g, " ");
-  if (!t) throw new Error("Write the cheer first.");
-  if (t.length > MAX_PRESET_LENGTH) throw new Error(`Keep it under ${MAX_PRESET_LENGTH} characters.`);
+  if (!t) throw new ConvexError("Write the cheer first.");
+  if (t.length > MAX_PRESET_LENGTH) throw new ConvexError(`Keep it under ${MAX_PRESET_LENGTH} characters.`);
   return t;
 }
 
 export const listPresetsAdmin = query({
   args: {},
   handler: async (ctx) => {
-    if (!(await getAdminUserId(ctx))) return [];
+    if (!(await getActor(ctx))?.isOwner) return [];
     const presets = await ctx.db.query("cheerPresets").withIndex("by_order").collect();
     return Promise.all(
       presets.map(async (p) => ({
@@ -377,7 +372,8 @@ export const listPresetsAdmin = query({
 export const createPreset = mutation({
   args: { text: v.string() },
   handler: async (ctx, { text }) => {
-    await requireAdmin(ctx);
+    const actor = await requireOwner(ctx);
+    await log(ctx, actor, "Added a cheer", { detail: text });
     const last = await ctx.db.query("cheerPresets").withIndex("by_order").order("desc").first();
     return ctx.db.insert("cheerPresets", {
       text: cleanText(text),
@@ -395,8 +391,9 @@ export const updatePreset = mutation({
     active: v.optional(v.boolean()),
   },
   handler: async (ctx, { id, text, active }) => {
-    await requireAdmin(ctx);
-    if (!(await ctx.db.get(id))) throw new Error("That cheer no longer exists.");
+    const actor = await requireOwner(ctx);
+    await log(ctx, actor, "Changed a cheer");
+    if (!(await ctx.db.get(id))) throw new ConvexError("That cheer no longer exists.");
     await ctx.db.patch(id, {
       ...(text !== undefined ? { text: cleanText(text) } : {}),
       ...(active !== undefined ? { active } : {}),
@@ -407,7 +404,7 @@ export const updatePreset = mutation({
 export const movePreset = mutation({
   args: { id: v.id("cheerPresets"), direction: v.union(v.literal("up"), v.literal("down")) },
   handler: async (ctx, { id, direction }) => {
-    await requireAdmin(ctx);
+    await requireOwner(ctx);
     const list = await ctx.db.query("cheerPresets").withIndex("by_order").collect();
     const i = list.findIndex((p) => p._id === id);
     const j = direction === "up" ? i - 1 : i + 1;
@@ -421,7 +418,8 @@ export const movePreset = mutation({
 export const deletePreset = mutation({
   args: { id: v.id("cheerPresets") },
   handler: async (ctx, { id }) => {
-    await requireAdmin(ctx);
+    const actor = await requireOwner(ctx);
+    await log(ctx, actor, "Deleted a cheer and everything sent with it");
     const used = await ctx.db.query("cheers").withIndex("by_presetId", (q) => q.eq("presetId", id)).collect();
     for (const c of used) await ctx.db.delete(c._id);
     const totals = await ctx.db.query("cheerTotals").withIndex("by_preset", (q) => q.eq("presetId", id)).collect();
@@ -434,7 +432,8 @@ export const deletePreset = mutation({
 export const seedDefaultPresets = mutation({
   args: {},
   handler: async (ctx) => {
-    await requireAdmin(ctx);
+    const actor = await requireOwner(ctx);
+    await log(ctx, actor, "Added the starter cheers");
     if (await ctx.db.query("cheerPresets").first()) return 0;
     const defaults = [
       "ကံကောင်းပါစေ 🍀",
@@ -465,7 +464,7 @@ export const backfillCheerTotals = internalMutation({
   handler: async (ctx) => {
     const cheers = await ctx.db.query("cheers").take(BACKFILL_MAX_CHEERS + 1);
     if (cheers.length > BACKFILL_MAX_CHEERS) {
-      throw new Error(`More than ${BACKFILL_MAX_CHEERS} cheers: backfill them in batches instead.`);
+      throw new ConvexError(`More than ${BACKFILL_MAX_CHEERS} cheers: backfill them in batches instead.`);
     }
 
     const want = new Map<

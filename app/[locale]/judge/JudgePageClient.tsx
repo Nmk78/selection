@@ -15,7 +15,8 @@ import { Button } from "@/components/ui/button";
 import Container from "@/components/site/Container";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
-import { ROUNDS, isJudging, normalizeRound } from "@/convex/rounds";
+import { ROUNDS, isJudging, normalizeRound, type StoredRound } from "@/convex/rounds";
+import type { Id } from "@/convex/_generated/dataModel";
 
 // enter code → checking → welcome (code accepted) → judging
 // A QR code on the judge's card opens /judge?j=CODE and goes straight to "checking";
@@ -97,22 +98,28 @@ export default function JudgePageClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const metadata = useQuery(api.metadata.getActive);
+  // The event this judge's code is for, once the server has said
+  const [roomId, setRoomId] = useState<Id<"metadata">>();
+  const live = useQuery(api.metadata.getLive);
+  const single = useQuery(api.metadata.getActive, roomId ? { room: roomId } : {});
+  const metadata = roomId || !live || live.length < 2 ? single : undefined;
   const checkCode = useMutation(api.secretKeys.checkJudgeCode);
   const candidatesData = useQuery(
     api.candidates.getForJudge,
     (phase === "welcome" || phase === "judging") && code ? { code } : "skip"
   );
-  const round = metadata ? normalizeRound(metadata.round) : undefined;
-  const checkable = round === "secondPreview" || round === "second";
+  // Waiting: for this code's event, or while that isn't known, for any
+  const open = (r?: { round?: StoredRound }) => ["secondPreview", "second"].includes(normalizeRound(r?.round));
+  const checkable = roomId ? !!metadata && open(metadata) : !!live?.some(open);
 
   // The check is a mutation (wrong codes are counted server-side): run it once per "checking"
   useEffect(() => {
     if (phase !== "checking" || !code) return;
-    let live = true;
+    let current = true;
     checkCode({ code })
       .then((res) => {
-        if (!live) return;
+        if (!current) return;
+        if ("roomId" in res && res.roomId) setRoomId(res.roomId);
         if (res.status === "valid") {
           track("judge_code_accepted", { via });
           keepCode(code);
@@ -134,12 +141,12 @@ export default function JudgePageClient() {
         }
       })
       .catch(() => {
-        if (!live) return;
+        if (!current) return;
         setRejected({ code, reason: "error" });
         setPhase("enter");
       });
     return () => {
-      live = false;
+      current = false;
     };
     // `via` is set together with `code`
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -179,7 +186,8 @@ export default function JudgePageClient() {
   }
 
   if (phase === "waiting") {
-    const over = !!metadata && ROUNDS.indexOf(normalizeRound(metadata.round)) > ROUNDS.indexOf("second");
+    const past = (r: { round?: StoredRound }) => ROUNDS.indexOf(normalizeRound(r.round)) > ROUNDS.indexOf("second");
+    const over = metadata ? past(metadata) : !!live?.length && live.every(past);
     return (
       <Centered>
         <div className="flex flex-col items-center text-center">
@@ -196,6 +204,7 @@ export default function JudgePageClient() {
               dropCode();
               setTyped("");
               setRejected(null);
+              setRoomId(undefined);
               setPhase("enter");
             }}
             className="mt-4 h-11 text-sm font-medium text-gray-600 underline-offset-4 hover:text-gray-900 hover:underline"

@@ -3,6 +3,7 @@
 import { useQuery } from "convex/react";
 import { AlertTriangle } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useRoomArg } from "@/lib/event";
 import { cn } from "@/lib/utils";
 
 const CATEGORY = { male: "King & Prince", female: "Queen & Princess" } as const;
@@ -14,7 +15,7 @@ const ordinal = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 
  * tie-break) is not changed.
  */
 export default function TieWarning({ className }: { className?: string }) {
-  const ties = useQuery(api.candidates.getTies);
+  const ties = useQuery(api.candidates.getTies, useRoomArg());
   if (!ties || ties.length === 0) return null;
 
   return (

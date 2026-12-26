@@ -1,9 +1,27 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { MutationCtx, mutation, query } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { generateSlug } from "./help";
-import { getJudgeShortlist, judgingStarted, publicRoom, requireAdmin } from "./authz";
-import { ROUNDS, Round, StoredRound, canMarkFinalists, finalistsAnnounced, isJudging, isStudentVoting, normalizeRound } from "./rounds";
+import {
+  Actor,
+  FROZEN,
+  NOT_YOURS,
+  canManageFaculty,
+  findJudgeKey,
+  getActiveRoom,
+  getActor,
+  getJudgeShortlist,
+  getLiveRooms,
+  judgingStarted,
+  publicRoom,
+  requireActor,
+  requireRoomAccess,
+  requireRoomWrite,
+} from "./authz";
+import { log } from "./activity";
+import { frozenFields } from "./freeze";
+import { publicFaculty } from "./faculties";
+import { ROUNDS, Round, StoredRound, canMarkFinalists, finalistsAnnounced, isJudging, isStudentVoting, normalizeRound, resultsOut } from "./rounds";
 
 // Every round value a client may send: the 7 timeline steps, plus the names an
 // earlier dev build used ("closed", "voting", "judge") so old clients don't
@@ -54,7 +72,7 @@ async function roundChange(
 
   if (target <= FIRST) {
     if (from > FIRST && (await judgingStarted(ctx, room._id))) {
-      throw new Error(LOCKED_BACK_TO_FIRST);
+      throw new ConvexError(LOCKED_BACK_TO_FIRST);
     }
     return room.finalistIds !== undefined ? { round: to, finalistIds: undefined } : { round: to };
   }
@@ -71,10 +89,31 @@ async function roundChange(
   return { round: to };
 }
 
+// Results are out: from here on only the owner can change anything
+async function freezeAtResult(ctx: MutationCtx, id: Id<"metadata">) {
+  const room = await ctx.db.get(id);
+  if (room && !room.frozen) await ctx.db.patch(id, await frozenFields(ctx, room, true));
+}
+
 // Closes an open vote on a room leaving (or coming back to) the live slot
 async function closeOpenRound(ctx: MutationCtx, room: Doc<"metadata">) {
   const closed = closedStep(room.round);
   return closed ? await roundChange(ctx, room, closed) : {};
+}
+
+// One live event per faculty: the faculty's current one goes to the archive.
+// An event the owner froze before its results can only be moved by the owner.
+async function archiveLive(ctx: MutationCtx, actor: Actor, facultyId: Id<"faculties"> | undefined, except?: Id<"metadata">) {
+  for (const meta of await getLiveRooms(ctx)) {
+    if (meta.facultyId !== facultyId || meta._id === except) continue;
+    if (meta.frozen && !resultsOut(meta.round) && !actor.isOwner) throw new ConvexError(FROZEN);
+    await ctx.db.patch(meta._id, {
+      active: false,
+      ...(meta.frozen ? {} : await closeOpenRound(ctx, meta)),
+      updatedAt: Date.now(),
+    });
+    await log(ctx, actor, "Moved the event to the archive", { roomId: meta._id });
+  }
 }
 
 /** Finalists per category: a whole number from 1 up to the number of candidates in it (at least 1). */
@@ -86,7 +125,7 @@ async function checkFinalistCount(
 ) {
   const label = gender === "male" ? "Male finalists" : "Female finalists";
   if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${label} must be a whole number, at least 1.`);
+    throw new ConvexError(`${label} must be a whole number, at least 1.`);
   }
   // A new event has no candidates yet; keep it to a sane number
   let max = 100;
@@ -98,7 +137,7 @@ async function checkFinalistCount(
     max = Math.max(1, inCategory.length);
   }
   if (value > max) {
-    throw new Error(`${label} can be at most ${max}${roomId ? ` (the number of ${gender} candidates)` : ""}.`);
+    throw new ConvexError(`${label} can be at most ${max}${roomId ? ` (the number of ${gender} candidates)` : ""}.`);
   }
 }
 
@@ -113,13 +152,40 @@ export const getAll = query({
 
 // Get active metadata
 export const getActive = query({
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const room = await getActiveRoom(ctx, args.room);
+    return room ? publicRoom(room) : null;
+  },
+});
+
+/** Every live event with its faculty, for the home page and the event pickers */
+export const getLive = query({
+  args: {},
+  handler: async (ctx) =>
+    Promise.all(
+      (await getLiveRooms(ctx)).map(async (room) => {
+        const faculty = room.facultyId ? await ctx.db.get(room.facultyId) : null;
+        return { ...publicRoom(room), faculty: faculty ? publicFaculty(faculty) : null };
+      })
+    ),
+});
+
+/** Every event the signed-in admin may see in the dashboard, live and archived */
+export const getMine = query({
   args: {},
   handler: async (ctx) => {
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .first();
-    return activeMetadata ? publicRoom(activeMetadata) : null;
+    const actor = await getActor(ctx);
+    if (!actor) return [];
+    const rooms = await ctx.db.query("metadata").order("desc").collect();
+    return Promise.all(
+      rooms
+        .filter((r) => canManageFaculty(actor, r.facultyId))
+        .map(async (room) => {
+          const faculty = room.facultyId ? await ctx.db.get(room.facultyId) : null;
+          return { ...publicRoom(room), faculty: faculty ? publicFaculty(faculty) : null };
+        })
+    );
   },
 });
 
@@ -156,6 +222,7 @@ export const getArchived = query({
 // Create new metadata
 export const create = mutation({
   args: {
+    facultyId: v.optional(v.id("faculties")),
     title: v.string(),
     description: v.string(),
     maleForSecondRound: v.number(),
@@ -163,23 +230,14 @@ export const create = mutation({
     leaderBoardCandidates: v.number(),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const actor = await requireActor(ctx);
+    // An admin of one faculty doesn't have to say which
+    const facultyId = args.facultyId ?? (actor.facultyIds.length === 1 ? actor.facultyIds[0] : undefined);
+    if (!facultyId || !(await ctx.db.get(facultyId))) throw new ConvexError("Choose the faculty this event is for.");
+    if (!canManageFaculty(actor, facultyId)) throw new ConvexError(NOT_YOURS);
     await checkFinalistCount(ctx, null, "male", args.maleForSecondRound);
     await checkFinalistCount(ctx, null, "female", args.femaleForSecondRound);
-    // Deactivate all existing active metadata. If voting or judging was still open,
-    // close it so an old room can't come back with voting open.
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .collect();
-
-    for (const meta of activeMetadata) {
-      await ctx.db.patch(meta._id, {
-        active: false,
-        ...(await closeOpenRound(ctx, meta)),
-        updatedAt: Date.now(),
-      });
-    }
+    await archiveLive(ctx, actor, facultyId);
 
     // Generate a unique slug
     const baseSlug = generateSlug(args.title) || "room";
@@ -198,6 +256,7 @@ export const create = mutation({
     const id = await ctx.db.insert("metadata", {
       title: args.title,
       slug: slug,
+      facultyId,
       description: args.description,
       maleForSecondRound: args.maleForSecondRound,
       femaleForSecondRound: args.femaleForSecondRound,
@@ -210,7 +269,8 @@ export const create = mutation({
       updatedAt: now,
     });
 
-    return await ctx.db.get(id);
+    await log(ctx, actor, "Created the event", { roomId: id });
+    return publicRoom((await ctx.db.get(id))!);
   },
 });
 
@@ -226,9 +286,7 @@ export const edit = mutation({
   },
 
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    const existing = await ctx.db.get(args.id);
-    if (!existing) throw new Error("Metadata not found");
+    const { actor, room: existing } = await requireRoomWrite(ctx, args.id);
 
     // Finalist counts: checked when they change. Once a judge has rated they're locked.
     const countChanges = (
@@ -238,7 +296,7 @@ export const edit = mutation({
       ] as const
     ).filter(([, next, current]) => next !== undefined && next !== current);
     if (countChanges.length > 0 && (await judgingStarted(ctx, args.id))) {
-      throw new Error(LOCKED_FINALIST_COUNT);
+      throw new ConvexError(LOCKED_FINALIST_COUNT);
     }
     for (const [gender, next] of countChanges) {
       await checkFinalistCount(ctx, args.id, gender, next!);
@@ -291,8 +349,12 @@ export const edit = mutation({
     }
 
     await ctx.db.patch(args.id, updateData);
+    if (updateData.round && resultsOut(updateData.round)) await freezeAtResult(ctx, args.id);
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { _id, updatedAt, slug, finalistIds, ...changed } = updateData;
+    await log(ctx, actor, "Edited the event", { roomId: args.id, detail: JSON.stringify(changed).slice(0, 500) });
 
-    return await ctx.db.get(args.id);
+    return publicRoom((await ctx.db.get(args.id))!);
   },
 });
 
@@ -300,34 +362,35 @@ export const edit = mutation({
 export const setActive = mutation({
   args: { id: v.id("metadata") },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    const target = await ctx.db.get(args.id);
-    if (!target) throw new Error("Metadata not found");
+    const { actor, room: target } = await requireRoomAccess(ctx, args.id);
+    if (target.active) return publicRoom(target);
+    // Bringing a finished event back would push the faculty's current one off the home page
+    if (target.frozen && !actor.isOwner) throw new ConvexError(FROZEN);
 
-    // Deactivate all other active rooms, closing any open voting or judging
-    const activeMetadata = await ctx.db
-      .query("metadata")
-      .withIndex("by_active", (q) => q.eq("active", true))
+    // Judge codes must point to one live event only
+    const others = (await getLiveRooms(ctx)).filter((r) => r.facultyId !== target.facultyId);
+    const codes = await ctx.db
+      .query("specialSecretKeys")
+      .withIndex("by_roomId", (q) => q.eq("roomId", target._id))
       .collect();
-
-    for (const meta of activeMetadata) {
-      if (meta._id === args.id) continue;
-      await ctx.db.patch(meta._id, {
-        active: false,
-        ...(await closeOpenRound(ctx, meta)),
-        updatedAt: Date.now(),
-      });
+    for (const other of others) {
+      for (const c of codes) {
+        if (await findJudgeKey(ctx, other._id, c.specialSecretKey)) {
+          throw new ConvexError(`A judge code of this event is also used in "${other.title}". Archive that event first.`);
+        }
+      }
     }
 
-    // Activate the chosen room. If it was left with voting or judging open, close it:
-    // the admin opens it again on purpose from the round timeline.
+    await archiveLive(ctx, actor, target.facultyId, target._id);
+    // If it was left with voting or judging open, close it: the admin opens it
+    // again on purpose from the round timeline.
     await ctx.db.patch(args.id, {
       active: true,
-      ...(!target.active ? await closeOpenRound(ctx, target) : {}),
+      ...(target.frozen ? {} : await closeOpenRound(ctx, target)),
       updatedAt: Date.now(),
     });
-
-    return await ctx.db.get(args.id);
+    await log(ctx, actor, "Made the event live", { roomId: args.id });
+    return publicRoom((await ctx.db.get(args.id))!);
   },
 });
 
@@ -338,14 +401,17 @@ export const updateRound = mutation({
     round: roundArg,
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    const room = await ctx.db.get(args.id);
-    if (!room) throw new Error("Metadata not found");
+    const { actor, room } = await requireRoomWrite(ctx, args.id);
     const patch = await roundChange(ctx, room, normalizeRound(args.round));
     // Back before the judges' round: the finalists aren't marked again until an admin says so
     const unmark = !finalistsAnnounced(patch.round) && room.finalistsShown !== undefined ? { finalistsShown: undefined } : {};
     await ctx.db.patch(args.id, { ...patch, ...unmark, updatedAt: Date.now() });
-    return await ctx.db.get(args.id);
+    if (resultsOut(patch.round)) await freezeAtResult(ctx, args.id);
+    await log(ctx, actor, "Moved the event to another step", {
+      roomId: args.id,
+      detail: `${normalizeRound(room.round)} to ${patch.round}`,
+    });
+    return publicRoom((await ctx.db.get(args.id))!);
   },
 });
 
@@ -354,22 +420,21 @@ export const updateRound = mutation({
 export const setFinalistsShown = mutation({
   args: { id: v.id("metadata"), shown: v.boolean() },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    const room = await ctx.db.get(args.id);
-    if (!room) throw new Error("Metadata not found");
+    const { actor, room } = await requireRoomWrite(ctx, args.id);
     if (args.shown && !canMarkFinalists(room.round)) {
-      throw new Error("Finalist badges can be shown only from Second preview to Second close.");
+      throw new ConvexError("Finalist badges can be shown only from Second preview to Second close.");
     }
     await ctx.db.patch(args.id, { finalistsShown: args.shown ? true : undefined, updatedAt: Date.now() });
+    await log(ctx, actor, args.shown ? "Showed the finalist badges" : "Hid the finalist badges", { roomId: args.id });
   },
 });
 
 
 export const getCurrentRound = query({
-  args: {},
-  handler: async (ctx) => {
-    const currentRound = await ctx.db.query("metadata").withIndex("by_active", (q) => q.eq("active", true)).first();
-    if (!currentRound) throw new Error("No active metadata found");
+  args: { room: v.optional(v.id("metadata")) },
+  handler: async (ctx, args) => {
+    const currentRound = await getActiveRoom(ctx, args.room);
+    if (!currentRound) throw new ConvexError("No active metadata found");
     return normalizeRound(currentRound.round);
   },
 });

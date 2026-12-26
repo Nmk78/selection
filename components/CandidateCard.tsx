@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { GraduationCap, MessageCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/routing";
+import { useEventPaths } from "@/lib/event";
 import Photo from "./site/Photo";
 import { REACTIONS } from "@/lib/cheers";
 import { cn } from "@/lib/utils";
@@ -48,16 +49,23 @@ export default function CandidateCard({
   isFinalist = false,
   priority = false,
   mix,
+  title,
+  faculty,
 }: {
   candidate: CardCandidate;
   isFinalist?: boolean;
   priority?: boolean;
   mix?: CardMix;
+  /** King, Queen…, once the results are out */
+  title?: string;
+  /** Short name, where candidates of several faculties are together */
+  faculty?: string;
 }) {
   const t = useTranslations("common");
   const male = candidate.gender === "male";
   const phone = useIsPhone();
   const reduce = useReducedMotion();
+  const paths = useEventPaths();
   const [hovered, setHovered] = useState(false);
   const [onScreen, setOnScreen] = useState(false);
   const ref = useRef<HTMLAnchorElement>(null);
@@ -93,7 +101,7 @@ export default function CandidateCard({
   return (
     <Link
       ref={ref}
-      href={`/candidate/${candidate.slug || candidate._id}`}
+      href={paths.candidate(candidate.slug || candidate._id)}
       prefetch
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -116,8 +124,16 @@ export default function CandidateCard({
           />
         </div>
 
-        {(isFinalist || reactionTotal > 0 || cheerTotal > 0) && (
+        {(isFinalist || title || faculty || reactionTotal > 0 || cheerTotal > 0) && (
           <div className="absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-1.5">
+            {(title || faculty) && (
+              <span className="flex flex-wrap gap-1.5">
+                {title && (
+                  <span className="rounded-full bg-gradient-to-r from-amber-400 to-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-950 shadow-md">{title}</span>
+                )}
+                {faculty && <span className="rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-candidate-male-700 shadow-md">{faculty}</span>}
+              </span>
+            )}
             {isFinalist && (
               <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-r from-amber-400 to-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-950 shadow-md">
                 <span aria-hidden>👑</span>
