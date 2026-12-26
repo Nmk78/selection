@@ -54,6 +54,8 @@
     "filterMale": "Male",
     "filterFemale": "Female",
     "faculties": {
+      "which": "Which faculty are you here for?",
+      "everyone": "See all candidates",
       "choose": "Choose a faculty",
       "noResults": "No results yet",
       "noResultsDesc": "The winners are announced here when the results are out.",

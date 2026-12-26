@@ -8,15 +8,20 @@ import { LiveDot, PUBLIC, STATES } from "@/app/HomeContent";
 import CandidateCard, { type CardMix } from "@/components/CandidateCard";
 import { type Filter, GenderFilter, hash } from "@/components/CandidateCardContainer";
 import CarouselComponent from "@/components/Carousel";
+import FacultyDoors from "@/components/site/FacultyDoors";
 import EmptyState from "@/components/site/EmptyState";
 import PastYears from "@/components/site/PastYears";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { normalizeRound } from "@/convex/rounds";
+import { type StoredRound, normalizeRound, resultsOut } from "@/convex/rounds";
 import { Link } from "@/i18n/routing";
 import type { HomeInitial } from "@/lib/convex-server";
 import { EventProvider, facultyPath } from "@/lib/event";
 import { cn } from "@/lib/utils";
+
+// One man and one woman: the King and Queen once they are known
+const doorPhotos = (list: Doc<"candidates">[]) =>
+  (["male", "female"] as const).flatMap((g) => list.find((c) => c.gender === g && c.profileImage)?.profileImage ?? []);
 
 // The home page while several faculties have a live event: the usual page,
 // shared. One photo strip, one band with a line for each faculty, and every
@@ -66,6 +71,9 @@ export default function AllFaculties({ initial }: { initial?: HomeInitial }) {
     };
   });
 
+  // Straight to the winners once they are out
+  const hrefOf = (e: { base: string; room: { round?: StoredRound } }) => (resultsOut(e.room.round) ? `${e.base}/results` : e.base);
+
   const photos = events?.flatMap((e) => e.list.map((c) => c.profileImage)).filter(Boolean);
   const loading = !events || events.some((e) => e.loading);
   // The chosen faculty's event may have ended while the page was open
@@ -76,6 +84,17 @@ export default function AllFaculties({ initial }: { initial?: HomeInitial }) {
   return (
     <div className="mx-auto w-full max-w-7xl lg:px-4">
       <h1 className="sr-only">{t("title")}</h1>
+      {!loading && (
+        <FacultyDoors
+          doors={events.map((e) => ({
+            id: e.room._id,
+            name: (my && e.faculty.nameMy) || e.faculty.name,
+            round: e.room.round,
+            href: hrefOf(e),
+            photos: doorPhotos(e.list),
+          }))}
+        />
+      )}
       <div className="overflow-hidden shadow-sm md:mt-3 md:rounded-2xl">
         {/* room null: the strip shows the photos it's given and asks for nothing */}
         <EventProvider room={null}>
@@ -89,7 +108,7 @@ export default function AllFaculties({ initial }: { initial?: HomeInitial }) {
               return (
                 <li key={e.room._id}>
                   <Link
-                    href={state === "result" ? `${e.base}/results` : e.base}
+                    href={hrefOf(e)}
                     prefetch
                     className="group flex min-h-16 items-center gap-4 rounded-lg py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                   >

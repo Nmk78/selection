@@ -54,6 +54,8 @@
     "filterMale": "ကျား",
     "filterFemale": "မ",
     "faculties": {
+      "which": "ဘယ်ဌာနအတွက် လာရောက်ပါသလဲ။",
+      "everyone": "Candidate အားလုံး ကြည့်ရန်",
       "choose": "ဌာန ရွေးရန်",
       "noResults": "ရလဒ် မထွက်သေးပါ",
       "noResultsDesc": "ရလဒ်ထွက်သည်နှင့် အနိုင်ရသူများကို ဤနေရာတွင် ကြေညာပါမည်။",
