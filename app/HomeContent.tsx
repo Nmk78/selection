@@ -122,6 +122,22 @@ function Hero({
   const strip = state === "result" && hasWinners(winners) ? winners : undefined;
   const action = state === "none" ? (lastArchive ? { label: "hero.none.action", href: lastArchive } : undefined) : s.action;
 
+  // Results out: a slim band, the winners' photos filling it from edge to edge
+  if (strip) {
+    return (
+      <section key="winners" aria-labelledby="hero-title" className={cn(band, "overflow-clip md:flex md:h-40 md:items-center")}>
+        <h1 id="hero-title" className="min-w-0 px-5 py-4 md:flex-1 md:px-10 md:py-0 lg:px-12">
+          <span className={cn("flex items-center gap-2 font-medium text-white/90", my ? "text-sm leading-7 md:text-base" : "text-[15px] leading-6 md:text-base")}>
+            <Trophy className="h-4 w-4 shrink-0" aria-hidden />
+            {t("hero.result.title")}
+          </span>
+          <span className="block text-balance text-2xl font-semibold leading-tight tracking-tight md:mt-0.5 lg:text-[32px]">{event ?? t("title")}</span>
+        </h1>
+        <WinnerStrip winners={strip} />
+      </section>
+    );
+  }
+
   return (
     <section key={state} aria-labelledby="hero-title" className={band}>
       <div className="grid grid-cols-1 gap-6 px-5 py-7 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-12 md:px-10 md:py-9 lg:px-12">
@@ -164,9 +180,7 @@ function Hero({
                 <Milestones at={s.at} />
               </div>
             )}
-            {/* Results out: the winners themselves are the way in. The button stays only if a place is empty */}
-            {strip && <WinnerStrip winners={strip} />}
-            {action && !strip && (
+            {action && (
               <Link
                 href={action.href === "/results" ? paths.results : action.href}
                 prefetch

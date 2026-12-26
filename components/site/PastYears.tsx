@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { useTranslations } from "next-intl";
+import { tabLook, tabRow } from "@/components/site/FacultyTabs";
 import { api } from "@/convex/_generated/api";
 import { Link } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
@@ -32,17 +33,14 @@ export default function PastYears({ facultyId }: { facultyId?: string }) {
           {t("faculties.pastYears")}
         </h2>
         {!facultyId && present.length > 1 && (
-          <div className="mt-3 flex gap-2 overflow-x-auto" role="group" aria-label={t("faculties.choose")}>
+          <div className={cn(tabRow, "mt-2")} role="group" aria-label={t("faculties.choose")}>
             {[{ _id: undefined, short: t("filterAll") }, ...present].map((f) => (
               <button
                 key={f._id ?? "all"}
                 type="button"
                 aria-pressed={picked === f._id}
                 onClick={() => setPicked(f._id)}
-                className={cn(
-                  "h-11 shrink-0 rounded-xl border px-4 text-sm font-semibold transition-colors",
-                  picked === f._id ? "border-transparent bg-candidate-male-700 text-white" : "border-candidate-male-200/70 text-candidate-male-700 hover:border-candidate-male-400"
-                )}
+                className={tabLook(picked === f._id)}
               >
                 {f.short}
               </button>

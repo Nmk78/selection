@@ -10,6 +10,7 @@ import { type Filter, GenderFilter, hash } from "@/components/CandidateCardConta
 import CarouselComponent from "@/components/Carousel";
 import FacultyDoors from "@/components/site/FacultyDoors";
 import EmptyState from "@/components/site/EmptyState";
+import { tabLook, tabRow } from "@/components/site/FacultyTabs";
 import PastYears from "@/components/site/PastYears";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -132,7 +133,7 @@ export default function AllFaculties({ initial }: { initial?: HomeInitial }) {
 
       <section className="px-4 pb-16 pt-6 sm:px-6 md:px-8">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
-          <div role="group" aria-label={t("faculties.choose")} className="-mx-1 flex max-w-full gap-2 overflow-x-auto p-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div role="group" aria-label={t("faculties.choose")} className={cn(tabRow, "max-w-full")}>
             {[{ _id: undefined, short: t("filterAll"), name: undefined }, ...(events ?? []).map((e) => e.faculty)].map((f) => (
               <button
                 key={f._id ?? "all"}
@@ -140,10 +141,7 @@ export default function AllFaculties({ initial }: { initial?: HomeInitial }) {
                 title={f.name}
                 aria-pressed={only === f._id}
                 onClick={() => setFaculty(f._id)}
-                className={cn(
-                  "h-11 shrink-0 rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-candidate-male-500",
-                  only === f._id ? "bg-candidate-male-700 text-white" : "bg-candidate-male-50 text-candidate-male-700 hover:bg-candidate-male-100"
-                )}
+                className={tabLook(only === f._id)}
               >
                 {f.short}
               </button>

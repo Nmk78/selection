@@ -10,7 +10,10 @@ import { useRouter } from "@/i18n/routing";
 import CandidateCard from "./CandidateCard";
 import EmptyState from "./site/EmptyState";
 import type { HomeInitial } from "@/lib/convex-server";
+import { resultsOut } from "@/convex/rounds";
 import { cn } from "@/lib/utils";
+
+const PLACES = ["king", "queen", "prince", "princess"] as const;
 
 export type Filter = "all" | "male" | "female";
 
@@ -80,7 +83,18 @@ export default function CandidateGallery({ filter = "all", initial }: { filter?:
   const mixes = useQuery(api.cheers.roomBreakdown, useRoomArg()) ?? initial?.mixes;
   const active: Filter = filter === "male" || filter === "female" ? filter : "all";
 
-  const ordered = useMemo(() => [...(all ?? [])].sort((a, b) => hash(a._id) - hash(b._id)), [all]);
+  // King, Queen, Prince and Princess: named and put first, only once the results are out
+  const tr = useTranslations("results");
+  const arg = useRoomArg();
+  const out = resultsOut(room?.round);
+  const topLive = useQuery(api.candidates.getTopCandidates, out ? arg : "skip");
+  const top = out ? (topLive ?? initial?.top) : undefined;
+  const places = useMemo(() => new Map(PLACES.flatMap((p, i) => (top?.[p] ? [[top[p]._id as string, i] as const] : []))), [top]);
+
+  const ordered = useMemo(() => {
+    const at = (id: string) => places.get(id) ?? PLACES.length;
+    return [...(all ?? [])].sort((a, b) => at(a._id) - at(b._id) || hash(a._id) - hash(b._id));
+  }, [all, places]);
   const shown = active === "all" ? ordered : ordered.filter((c) => c.gender === active);
   // Only once an admin has chosen to show it (Overview); until then everyone looks the same
   const showFinalists = Boolean(room?.finalistsShown) && !!finalistIds && finalistIds.length > 0 && finalistIds.length < ordered.length;
@@ -113,7 +127,8 @@ export default function CandidateGallery({ filter = "all", initial }: { filter?:
             >
               <CandidateCard
                 candidate={c}
-                isFinalist={showFinalists && (finalistIds?.includes(c._id) ?? false)}
+                title={places.has(c._id) ? tr(PLACES[places.get(c._id)!]) : undefined}
+                isFinalist={showFinalists && !places.has(c._id) && (finalistIds?.includes(c._id) ?? false)}
                 mix={mixes?.[c._id]}
               />
             </div>
